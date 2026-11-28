@@ -4,9 +4,21 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {parseArgs}=require('node:util');
 const {spawnSync}=require('node:child_process');
-const {soundClip}=require('./sound.js');
+const {soundClip,musicVolume}=require('./sound.js');
 
-function wav(frames) {
+async function loadMusic(frames,url){
+  const tracks=new Map();
+  for(const key of new Set(frames.map(f=>f.music).filter(Boolean))){
+    const res=await fetch(new URL('/art/'+encodeURIComponent(key),url));
+    if(!res.ok)throw Error('找不到背景音乐 '+key);
+    const pcm=spawnSync('ffmpeg',['-nostdin','-v','error','-f','wav','-i','pipe:0','-ac','1','-ar','24000','-f','s16le','pipe:1'],
+      {input:Buffer.from(await res.arrayBuffer()),maxBuffer:256*1024*1024});
+    if(pcm.error||pcm.status!==0||!pcm.stdout.length)throw Error('背景音乐解码失败 '+key);
+    tracks.set(key,pcm.stdout);
+  }
+  return tracks;
+}
+function wav(frames,tracks) {
   const rate=24000, samplesPerFrame=rate/25;
   const total=frames.reduce((n,f)=>n+f.count*samplesPerFrame,0);
   const bytes=Buffer.alloc(44+total*2);
@@ -16,6 +28,18 @@ function wav(frames) {
   bytes.writeUInt16LE(16,34);bytes.write('data',36);bytes.writeUInt32LE(total*2,40);
   let offset=0;
   const clips=new Map();
+  let lastMusic='',musicSample=0;
+  // Build the music bed before adding sounds that can extend across frame boundaries.
+  for(const f of frames){
+    if(f.music!==lastMusic){lastMusic=f.music;musicSample=0;}
+    const track=tracks.get(f.music),length=f.count*samplesPerFrame;
+    if(track)for(let i=0;i<length;i++){
+      bytes.writeInt16LE(Math.round(track.readInt16LE(musicSample*2)*musicVolume),44+2*(offset+i));
+      musicSample=(musicSample+1)%(track.length/2);
+    }
+    offset+=length;
+  }
+  offset=0;
   for(const f of frames){
     for(const event of f.sounds){
       if(!clips.has(event.kind))clips.set(event.kind,soundClip(event.kind,rate));
@@ -57,12 +81,12 @@ async function render(args) {
         const data=await page.evaluate(async({si,ci,part})=>{
           if(!part)position(si,ci,true);else{pageIndex=part;paint(true);}
           await artWork;
-          const total=Math.max(1,Math.round(pageMillis/40));
+          const total=Math.max(1,Math.round(pageMillis/40),letters.length?Math.ceil(letters.at(-1).at/40)+1:0);
           const events=part||!getCue().sfx?[]:[{at:0,kind:getCue().sfx}];
           for(const l of letters)if(l.sound)events.push({at:l.at,kind:l.sound});
           // One still per distinct on-screen string, kept for its exact number of frames.
           const starts=[...new Set([0,...letters.map(l=>Math.ceil(l.at/40))])].filter(n=>n<total);
-          return {pages:pages.length,total,starts,events};
+          return {pages:pages.length,total,starts,events,music:getMusic()};
         },{...cue,part});
         pagesInCue=data.pages;
         for(const [i,start] of data.starts.entries()){
@@ -72,7 +96,7 @@ async function render(args) {
           const {data:jpeg}=await capture.send('Page.captureScreenshot',{format:'jpeg',quality:91,fromSurface:true,optimizeForSpeed:true});
           fs.writeFileSync(path.join(tmp,name),Buffer.from(jpeg,'base64'));
           const sounds=data.events.filter(e=>e.at>=start*40&&e.at<end*40).map(e=>({kind:e.kind,at:e.at-start*40}));
-          frames.push({name,count:end-start,sounds});
+          frames.push({name,count:end-start,sounds,music:data.music});
         }
       }
       if(cue.choice||cue.id===args.until)break;
@@ -80,7 +104,7 @@ async function render(args) {
     await browser.close();browser=null;
     const list=frames.flatMap(f=>["file '"+f.name+"'","duration "+f.count/25]);
     list.push("file '"+frames.at(-1).name+"'");
-    fs.writeFileSync(path.join(tmp,'frames.txt'),list.join('\n')+'\n');fs.writeFileSync(path.join(tmp,'track.wav'),wav(frames));
+    fs.writeFileSync(path.join(tmp,'frames.txt'),list.join('\n')+'\n');fs.writeFileSync(path.join(tmp,'track.wav'),wav(frames,await loadMusic(frames,url)));
     const encoded=path.join(tmp,'clip.mp4');
     const duration=(frames.reduce((sum,f)=>sum+f.count,0)/25).toFixed(2);
     const result=spawnSync('ffmpeg',['-nostdin','-v','error','-f','concat','-safe','1','-i','frames.txt','-i','track.wav','-vf','fps=25,format=yuv420p','-c:v','libx264','-tune','stillimage','-preset','veryfast','-crf','20','-c:a','aac','-b:a','96k','-movflags','+faststart','-t',duration,encoded],{cwd:tmp,stdio:'inherit'});

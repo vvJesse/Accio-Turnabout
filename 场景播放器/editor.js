@@ -12,8 +12,18 @@ class CueEditor {
     $('tab-lines').onclick=()=>this.selectTab('lines');$('tab-notes').onclick=()=>this.selectTab('notes');
     $('cuelist').onchange=()=>position(sceneIndex,getScene().cues.findIndex(c=>c.id===$('cuelist').value),true);
     const write=(field,value)=>{const c=getCue();c[field]=value;pageIndex=0;finished=false;markChanged();paint(true);this.refresh();};
+    const tracks=entries.filter(([,a])=>a.role==='bgm');
+    $('music').replaceChildren(option('inherit','沿用本幕'),option('','无音乐'),...tracks.map(([id,a])=>option(id,a.label)));
+    $('music').onchange=()=>write('bgm',$('music').value==='inherit'?null:$('music').value);
+    $('text-wait').onchange=()=>{
+      const input=$('text-wait');
+      if(input.value!==''&&(!Number.isFinite(input.valueAsNumber)||input.valueAsNumber<0)){this.refresh();return;}
+      const field=['speech','thought'].includes(getCue().kind)?'afterText':'hold';
+      write(field,input.value===''?null:input.valueAsNumber);
+    };
     $('text').oninput=()=>write('text',$('text').value);
-    $('speaker').oninput=()=>write('speaker',$('speaker').value);
+    $('speaker').oninput=()=>{delete getCue().portraitKey;write('speaker',$('speaker').value);};
+    $('figure').onchange=()=>write('portraitKey',$('figure').value);
     $('kind').onchange=()=>{
       const c=getCue(),kind=$('kind').value;
       if(kind==='choice'&&!c.choices){
@@ -70,6 +80,25 @@ class CueEditor {
   }
   refresh(){
     const s=getScene(),c=getCue();this.list();
+    const inherited=getMusic(s,{id:c.id});
+    $('music').options[0].textContent='沿用本幕 · '+(project.assets[inherited]?.label||'无音乐');
+    $('music').value=c.bgm??'inherit';
+    const dialogue=['speech','thought'].includes(c.kind);
+    $('wait-label').textContent=dialogue?'文字出完后停几秒':'画面停留几秒';
+    $('text-wait').disabled=c.kind==='choice';
+    $('text-wait').value=(dialogue?c.afterText:c.hold)??'';
+    $('text-wait').placeholder=dialogue?String(project.playback?.[s.id]?.afterText??'自动'):String(+duration(c,cut(c)[0]).toFixed(2));
+    $('bg').options[0].textContent='本幕 · '+(project.assets[s.background]?.label||s.place);
+    const base=c.kind==='speech'&&c.speaker!==s.pov&&stage.actorKey(c.speaker);
+    const figure=$('figure');
+    figure.disabled=!base;
+    if(base){
+      const variants=Object.entries(project.assets).filter(([,a])=>a.role==='actor'&&a.variantOf===base);
+      figure.replaceChildren(option('','默认 · '+c.speaker),...variants.map(([k,a])=>option(k,a.label)),option('none','无立绘'));
+      figure.value=c.portraitKey==='none'?'none':stage.portrait(s,c)===base?'':c.portraitKey;
+    }else{
+      figure.replaceChildren(option('',dialogue&&c.speaker===s.pov?'无（第一人称）':'无立绘'));
+    }
     if($('text').value!==c.text)$('text').value=c.text;$('speaker').value=c.speaker;$('kind').value=c.kind;
     $('bg').value=c.background||'';$('prop').value=c.prop||'';$('heading').value=c.heading||'';
     this.routes(c);$('shot').value=c.shot||'';
@@ -114,15 +143,22 @@ class CueEditor {
     const v=s.layouts?.[key]?.[id]||[0,0,0];[...$('transform').querySelectorAll('input')].forEach((el,i)=>{el.value=v[i];el.disabled=!id;});
   }
   assets(){return stage.visibleAssets(getScene(),getCue()).filter(id=>inspectionView()==='cue'||project.assets[id].role!=='actor');}
+  copySettings(parent,cue){
+    if(parent.background)cue.background=parent.background;
+    const defaults=project.playback?.[getScene().id];
+    if(parent.bgm!=null || defaults?.musicByCue?.[parent.id]!=null)cue.bgm=getMusic(getScene(),parent);
+    if(['speech','thought'].includes(cue.kind) && parent.afterText!=null)cue.afterText=parent.afterText;
+    if(cue.kind==='speech' && cue.speaker===parent.speaker && parent.portraitKey)cue.portraitKey=parent.portraitKey;
+  }
   insert(split){
     const c=getCue();let add;
     if(split){
       const field=$('text'),at=field.selectionStart;
       if(at<=0||at>=field.value.length){status('先把光标放在要拆开的两个字之间',true);field.focus();return;}
-      add={...structuredClone(c),id:crypto.randomUUID(),text:c.text.slice(at)};c.text=c.text.slice(0,at);
+      add={...structuredClone(c),id:crypto.randomUUID(),text:c.text.slice(at)};this.copySettings(c,add);c.text=c.text.slice(0,at);
     }else{
       add={id:crypto.randomUUID(),kind:'speech',speaker:c.speaker||'',text:''};
-      if(c.background)add.background=c.background;
+      this.copySettings(c,add);
     }
     getScene().cues.splice(cueIndex+1,0,add);markChanged();position(sceneIndex,cueIndex+1,true);
     $('text').focus();$('text').setSelectionRange(0,0);
@@ -135,10 +171,10 @@ class CueEditor {
       const match=line.match(/^([^：:]{1,32})[：:]\s*(.*)$/u);
       const label=match?match[1].trim():'',text=match?match[2]:line.trim();
       const thought=/^[（(].*[）)]$/u.test(text) || label==='心声';
-      const kind=thought?'thought':(!label||['旁白','镜头','动作'].includes(label)?'action':'speech');
+      const kind=thought?'thought':(!label||['旁白','场景动作','镜头','动作'].includes(label)?'action':'speech');
       const cue={id:replace&&index===0?parent.id:crypto.randomUUID(),kind,
         speaker:kind==='thought'?getScene().pov:kind==='speech'?label:'',text};
-      if(parent.background)cue.background=parent.background;
+      this.copySettings(parent,cue);
       return cue;
     });
     const offset=cueIndex+(replace?0:1);

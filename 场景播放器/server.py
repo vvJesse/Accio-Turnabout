@@ -71,8 +71,9 @@ class Workshop:
         for key,a in self.project['assets'].items():
             if 'file' in a:
                 path = (base.parent/a['file']).resolve()
-                if not path.is_relative_to(media) or path.suffix.lower() not in {'.png','.jpg','.jpeg','.webp'}:
-                    raise ValueError('图片路径超出素材目录')
+                allowed = {'.wav'} if a.get('role')=='bgm' else {'.png','.jpg','.jpeg','.webp'}
+                if not path.is_relative_to(media) or path.suffix.lower() not in allowed:
+                    raise ValueError('素材路径或格式不正确')
                 self.media[key] = path
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else dict(revision=0,scenes=self.project['scenes'],notes=[])
         for scene, seed_scene in zip(self.state['scenes'],self.project['scenes']):
@@ -133,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.startswith('/api/export/'):
                 fmt=self.path.rsplit('/',1)[1]
                 mime='text/markdown; charset=utf-8' if fmt=='md' else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-                return self.reply(export(data['scene'],data['notes'],fmt),mime)
+                return self.reply(export(data['scene'],data['notes'],fmt,data.get('settings')),mime)
             revision=app.save(data)
             if revision is None: return self.obj(dict(error='另一个窗口保存了修改，请先导出本页副本，然后重新载入'),409)
             self.obj(dict(revision=revision))

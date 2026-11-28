@@ -30,10 +30,18 @@ class PaperStage {
     if(w/h>ar){const target=h*ar;x+=(w-target)/2;w=target;}else{const target=w/ar;y+=(h-target)/2;h=target;}
     this.g.drawImage(img,x+.5,y+.5,w-1,h-1,0,0,1280,720);
   }
+  actorKey(speaker) {
+    return Object.keys(this.assets).find(key=>{
+      const a=this.assets[key];
+      return a.role==='actor' && !a.variantOf && a.label===speaker;
+    });
+  }
   portrait(scene,cue) {
-    if (cue.kind!=='speech' || !cue.speaker || cue.speaker===scene.pov) return '';
-    const actor=Object.entries(this.assets).find(([,a])=>a.role==='actor' && a.label===cue.speaker);
-    return actor?.[0] || '';
+    if (cue.kind!=='speech' || cue.speaker===scene.pov || cue.portraitKey==='none') return '';
+    const base=this.actorKey(cue.speaker);
+    if (!base) return '';
+    const variant=this.assets[cue.portraitKey];
+    return variant?.role==='actor' && variant.variantOf===base ? cue.portraitKey : base;
   }
   visibleAssets(scene,cue) {
     const prop=this.assets[cue.prop]?.role==='prop' ? cue.prop : '';

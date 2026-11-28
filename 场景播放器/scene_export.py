@@ -8,15 +8,17 @@ ET.register_namespace('w', NS)
 def w(tag):
     return '{'+NS+'}'+tag
 
-def entries(scene, notes):
-    for cue in scene['cues']:
+def entries(scene, notes, settings):
+    for index, cue in enumerate(scene['cues']):
         kind = cue['kind']
-        label = {'action':'镜头', 'thought':cue['speaker']+' · 心声',
+        label = {'action':'场景动作', 'thought':cue['speaker']+' · 心声',
                  'record':cue.get('heading') or '画面文字', 'speech':cue['speaker'], 'choice':'关键判断'}.get(kind,kind)
         text = cue['text']
         if kind=='thought':
             text='（'+text.strip().removeprefix('（').removesuffix('）')+'）'
         yield (label, text)
+        if settings:
+            yield ('播放', settings[index])
         if kind=='choice':
             for i,a in enumerate(cue.get('choices',[]),1):
                 yield ('选项 '+str(i),a['label'])
@@ -27,10 +29,12 @@ def entries(scene, notes):
         if n['scene']==scene['id']:
             yield ('批注 · '+n.get('label','本幕'),n['text'])
 
-def export(scene, notes, fmt):
+def export(scene, notes, fmt, settings=None):
     title=scene['title']
     sub=f"第{scene['chapter']}章　{scene['place']}　｜　{scene.get('pov','')}视角"
-    rows=list(entries(scene,notes))
+    if settings is not None and (not isinstance(settings,list) or len(settings)!=len(scene['cues']) or not all(isinstance(item,str) for item in settings)):
+        raise ValueError('逐句播放设置与本幕内容不符')
+    rows=list(entries(scene,notes,settings))
     dense=len(rows)>=22
     if fmt=='md':
         return ('# '+title+'\n\n'+sub+'\n\n'+'\n\n'.join('**'+label+'**　'+txt.replace('\n','  \n') for label,txt in rows)+'\n').encode()

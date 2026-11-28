@@ -41,4 +41,42 @@ function dialogueTrack(cue,text){
   }
   return letters;
 }
-if(typeof module!=='undefined')module.exports={soundClip,dialogueTrack};
+const musicVolume = .64;
+class SceneMusic {
+  constructor(context, onError) {
+    this.ctx=context; this.onError=onError; this.cache=new Map();
+    this.gain=context.createGain(); this.gain.connect(context.destination);
+    this.key=''; this.offset=0; this.source=null; this.playing=false; this.ticket=0;
+  }
+  buffer(key) {
+    if(!this.cache.has(key)){
+      const task=fetch('/art/'+encodeURIComponent(key)).then(res=>{
+        if(!res.ok)throw Error('音乐文件无法读取');
+        return res.arrayBuffer();
+      }).then(bytes=>this.ctx.decodeAudioData(bytes)).catch(err=>{this.cache.delete(key);throw err;});
+      this.cache.set(key,task);
+    }
+    return this.cache.get(key);
+  }
+  async update(key,playing,audible) {
+    this.gain.gain.setTargetAtTime(audible?musicVolume:0,this.ctx.currentTime,.012);
+    if(key===this.key && playing===this.playing)return;
+    const ticket=++this.ticket;
+    if(this.source){
+      this.offset+=this.ctx.currentTime-this.started;
+      this.source.stop();this.source.disconnect();this.source=null;
+    }
+    if(key!==this.key)this.offset=0;
+    this.key=key;this.playing=playing;
+    if(!key||!playing)return;
+    try{
+      const buffer=await this.buffer(key);
+      if(ticket!==this.ticket)return;
+      const source=this.ctx.createBufferSource();
+      source.buffer=buffer;source.loop=true;source.connect(this.gain);
+      this.started=this.ctx.currentTime;source.start(0,this.offset%buffer.duration);
+      this.source=source;
+    }catch(error){if(ticket===this.ticket){this.playing=false;this.onError(error);}}
+  }
+}
+if(typeof module!=='undefined')module.exports={soundClip,dialogueTrack,musicVolume};
