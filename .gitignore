@@ -45,3 +45,9 @@
 !/霍格沃茨大礼堂/龙宝入场/龙宝入场.js
 !/文稿工具/生成依赖视图.py
 !/文稿工具/视图.html.in
+!/场景播放器/app.js
+!/场景播放器/editor.js
+!/场景播放器/index.html
+!/场景播放器/server.py
+!/场景播放器/stage.js
+!/场景播放器/style.css
