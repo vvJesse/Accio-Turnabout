@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>文稿批注</title><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><img src="/icon.svg" alt="" width="27" height="27"><span>文稿批注</span></div>
+    <button id="file-button" class="plain" aria-haspopup="true" aria-expanded="false">文件</button>
+    <div class="title-wrap"><select id="documents" aria-label="当前文稿"></select></div>
+    <span id="save-status" role="status" aria-live="polite">正在打开…</span>
+  </header>
+  <div class="tools">
+    <button id="new-comment" class="primary" disabled title="选中文字后添加批注，快捷键 ⌘⇧M">＋ 新建批注</button>
+    <button id="comments-button" aria-expanded="false">批注 <span id="comment-count">0</span></button>
+    <span class="divider"></span>
+    <button id="smaller" title="缩小字号" aria-label="缩小字号">A−</button>
+    <span id="font-size">17</span>
+    <button id="larger" title="放大字号" aria-label="放大字号">A＋</button>
+    <div class="speech-tools" role="group" aria-label="连续朗读">
+      <span class="divider"></span>
+      <button id="speech-play" disabled>▶ 朗读</button>
+      <button id="speech-here" disabled title="选中文字或滚动到想听的位置，再点这里">从这里读</button>
+      <label class="sr-only" for="speech-rate">朗读语速</label>
+      <select id="speech-rate" aria-label="朗读语速" title="朗读语速">
+        <option value="0.75">0.75 倍</option><option value="1" selected>1 倍</option>
+        <option value="1.25">1.25 倍</option><option value="1.5">1.5 倍</option>
+        <option value="1.75">1.75 倍</option><option value="2">2 倍</option>
+      </select>
+      <span id="speech-status" class="sr-only" role="status" aria-live="polite"></span>
+    </div>
+    <span class="tool-hint">选中文字，即可批注</span>
+  </div>
+  <main id="canvas"><div id="document-view"><article id="paper" aria-label="文稿正文"><div id="reader"></div></article></div></main>
+  <div id="file-menu" class="menu" hidden>
+    <button id="open-file">打开文稿… <small>Word / Markdown / 文本</small></button>
+    <button id="export-comments">导出这份文稿的批注</button>
+    <button id="export-backup">备份全部文稿与批注</button>
+    <button id="import-backup">恢复备份…</button>
+    <p>批注自动保存在这台电脑。</p>
+  </div>
+  <section id="comment-list" class="menu comments-menu" hidden aria-label="文稿批注列表">
+    <div class="list-head"><strong>批注</strong><button id="close-list" class="icon-button" aria-label="关闭批注列表">×</button></div>
+    <label class="resolved-option"><input type="checkbox" id="show-resolved">显示已解决</label>
+    <div id="list-items"></div>
+  </section>
+  <button id="selection-comment" class="selection-action" hidden>＋ 批注</button>
+  <section id="comment-card" class="comment-card" hidden role="region" aria-label="批注">
+    <div class="card-head"><strong>作者批注</strong><span id="comment-date"></span><button id="close-comment" class="icon-button" aria-label="关闭批注">×</button></div>
+    <blockquote id="comment-quote"></blockquote>
+    <label class="sr-only" for="comment-text">批注内容</label>
+    <textarea id="comment-text" placeholder="写下你的想法…" rows="4"></textarea>
+    <div id="replies"></div>
+    <div class="card-actions"><button id="delete-comment" class="text-button">删除</button><span id="comment-status"></span><button id="resolve-comment">解决</button><button id="done-comment" class="primary">完成</button></div>
+  </section>
+  <div id="notice" class="notice" role="status" hidden><span></span><button hidden>撤销</button></div>
+  <input type="file" id="file-input" accept=".docx,.md,.txt" hidden>
+  <input type="file" id="backup-input" accept=".json" hidden>
+  <script src="/app.js" defer></script>
+</body>
+</html>
