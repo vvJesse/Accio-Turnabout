@@ -16,18 +16,29 @@ def entries(scene, notes, settings):
         text = cue['text']
         if kind=='thought':
             text='（'+text.strip().removeprefix('（').removesuffix('）')+'）'
-        yield (label, text)
+        runs=cue.get('exportRuns')
+        if runs is not None:
+            if not isinstance(runs,list) or not all(isinstance(r,dict) and isinstance(r.get('text'),str) for r in runs):
+                raise ValueError('文字格式有误')
+            if kind=='thought':
+                runs=[dict(r) for r in runs]
+                if runs and runs[0]['text'].startswith(('（','(')):
+                    runs[0]['text']=runs[0]['text'][1:]
+                if runs and runs[-1]['text'].endswith(('）',')')):
+                    runs[-1]['text']=runs[-1]['text'][:-1]
+                runs=[{'text':'（'},*runs,{'text':'）'}]
+        yield (label, text, runs)
         if settings:
-            yield ('播放', settings[index])
+            yield ('播放', settings[index],None)
         if kind=='choice':
             for i,a in enumerate(cue.get('choices',[]),1):
-                yield ('选项 '+str(i),a['label'])
+                yield ('选项 '+str(i),a['label'],None)
         if cue.get('sfx'):
             sounds = dict(door='门把与推门声',paper='纸张翻动',tap='轻敲',whistle='汽笛',chime='铃音',message='短信提示音',breath='呼吸声')
-            yield ('音效', sounds.get(cue['sfx'],cue['sfx']))
+            yield ('音效', sounds.get(cue['sfx'],cue['sfx']),None)
     for n in notes:
         if n['scene']==scene['id']:
-            yield ('批注 · '+n.get('label','本幕'),n['text'])
+            yield ('批注 · '+n.get('label','本幕'),n['text'],None)
 
 def export(scene, notes, fmt, settings=None):
     title=scene['title']
@@ -37,24 +48,28 @@ def export(scene, notes, fmt, settings=None):
     rows=list(entries(scene,notes,settings))
     dense=len(rows)>=22
     if fmt=='md':
-        return ('# '+title+'\n\n'+sub+'\n\n'+'\n\n'.join('**'+label+'**　'+txt.replace('\n','  \n') for label,txt in rows)+'\n').encode()
+        return ('# '+title+'\n\n'+sub+'\n\n'+'\n\n'.join('**'+label+'**　'+txt.replace('\n','  \n') for label,txt,_ in rows)+'\n').encode()
     doc=ET.Element(w('document')); body=ET.SubElement(doc,w('body'))
     def paragraph(runs,style=None):
         p=ET.SubElement(body,w('p'));pr=ET.SubElement(p,w('pPr'))
         if style:ET.SubElement(pr,w('pStyle'),{w('val'):style})
         ET.SubElement(pr,w('keepLines'))
         ET.SubElement(pr,w('spacing'),{w('after'):'55' if dense else '90',w('line'):'265' if dense else '294',w('lineRule'):'auto'})
-        for text,bold,size,color in runs:
+        for text,bold,size,color,*highlight in runs:
             r=ET.SubElement(p,w('r'));rp=ET.SubElement(r,w('rPr'));ET.SubElement(rp,w('rFonts'),{w('ascii'):'Songti SC',w('hAnsi'):'Songti SC',w('eastAsia'):'Songti SC'})
             if bold:ET.SubElement(rp,w('b'))
             ET.SubElement(rp,w('color'),{w('val'):color});ET.SubElement(rp,w('sz'),{w('val'):str(size)})
+            if highlight and highlight[0]:ET.SubElement(rp,w('highlight'),{w('val'):'yellow'})
             for i,line in enumerate(text.split('\n')):
                 if i:ET.SubElement(r,w('br'))
                 t=ET.SubElement(r,w('t'));t.set('{http://www.w3.org/XML/1998/namespace}space','preserve');t.text=line
     paragraph([(title,True,38,'161916')],'Title')
     paragraph([(sub,False,20,'505C59')])
-    for label,txt in rows:
-        paragraph([(label+'　',True,21,'334F49'),(txt,False,22 if dense else 23,'222723')])
+    for label,txt,runs in rows:
+        words=runs if runs is not None else [{'text':txt}]
+        paragraph([(label+'　',True,21,'334F49')]+[
+            (r['text'],r.get('bold'),22 if dense else 23,'222723',r.get('highlight')) for r in words
+        ])
     sect=ET.SubElement(body,w('sectPr'))
     ET.SubElement(sect,w('pgSz'),{w('w'):'11906',w('h'):'16838'})
     ET.SubElement(sect,w('pgMar'),{w(k):v for k,v in dict(top='950' if dense else '1080',bottom='950' if dense else '1080',left='1180',right='1180').items()})

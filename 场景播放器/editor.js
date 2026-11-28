@@ -11,7 +11,7 @@ class CueEditor {
     $('people').replaceChildren(...Array.from(speakers,n=>option(n,n)));
     $('tab-lines').onclick=()=>this.selectTab('lines');$('tab-notes').onclick=()=>this.selectTab('notes');
     $('cuelist').onchange=()=>position(sceneIndex,getScene().cues.findIndex(c=>c.id===$('cuelist').value),true);
-    const write=(field,value)=>{const c=getCue();c[field]=value;pageIndex=0;finished=false;markChanged();paint(true);this.refresh();};
+    const write=(field,value)=>{const c=getCue();if(field==='text')writeCueText(c,value);else c[field]=value;pageIndex=0;finished=false;markChanged();paint(true);this.refresh();};
     const actors=entries.filter(([,a])=>a.role==='actor'&&!a.variantOf);
     const actorOptions=()=>actors.map(([id,a])=>option(id,a.label));
     $('scene-actor').replaceChildren(option('','无人'),...actorOptions());
@@ -153,7 +153,7 @@ class CueEditor {
     }else{
       figure.replaceChildren(option('',dialogue&&c.speaker===s.pov?'无（第一人称）':'无立绘'));
     }
-    if($('text').value!==c.text)$('text').value=c.text;if($('speaker').value!==c.speaker)$('speaker').value=c.speaker;$('kind').value=c.kind;
+    if($('text').value!==cueSource(c))$('text').value=cueSource(c);if($('speaker').value!==c.speaker)$('speaker').value=c.speaker;$('kind').value=c.kind;
     $('bg').value=c.background||'';$('prop').value=c.prop||'';$('heading').value=c.heading||'';
     this.routes(c);$('shot').value=c.shot||'';$('shot').disabled=!!s.fixed;$('prop').disabled=!!s.fixed;
     const key=c.background||s.background;
@@ -209,7 +209,9 @@ class CueEditor {
     if(split){
       const field=$('text'),at=field.selectionStart;
       if(at<=0||at>=field.value.length){status('先把光标放在要拆开的两个字之间',true);field.focus();return;}
-      add={...structuredClone(c),id:crypto.randomUUID(),text:c.text.slice(at)};delete add.onStage;delete add.evidence;delete add.sfx;this.copySettings(c,add);c.text=c.text.slice(0,at);
+      const [first,second]=splitCueText(field.value,at);
+      if(!first||!second){status('先把光标放在要拆开的两个字之间',true);field.focus();return;}
+      writeCueText(c,first);add={...structuredClone(c),id:crypto.randomUUID(),text:second};delete add.onStage;delete add.evidence;delete add.sfx;this.copySettings(c,add);
     }else{
       add={id:crypto.randomUUID(),kind:'speech',speaker:c.speaker||'',text:''};
       this.copySettings(c,add);

@@ -1,4 +1,63 @@
 'use strict';
+// Older projects stored one highlighted word outside the author's text.
+function cueSource(cue){
+  const text=cue.text||'',word=cue.highlight;
+  if(!word||text.includes('=='))return text;
+  return text.replace(word,()=> '=='+word+'==');
+}
+function writeCueText(cue,text){
+  cue.text=text;delete cue.highlight;
+}
+
+// Pair delimiters before styling so an unfinished edit stays readable.
+function inlineText(source){
+  const tokens=source.match(/\\[\\*=]|\*\*|==|[\s\S]/gu)||[],opening=new Map(),paired=new Set();
+  tokens.forEach((token,i)=>{
+    if(token!=='**'&&token!=='==')return;
+    if(opening.has(token)){
+      const open=opening.get(token);opening.delete(token);
+      if(open+1!==i){paired.add(open);paired.add(i);}
+    }else opening.set(token,i);
+  });
+  let bold=false,highlight=false,offset=0;
+  const glyphs=[];
+  tokens.forEach((token,i)=>{
+    if(paired.has(i)){
+      if(token==='**')bold=!bold;else highlight=!highlight;
+    }else{
+      const literal=token.length===2&&token.startsWith('\\')?token.slice(1):token;
+      for(const char of literal)glyphs.push({char,bold,highlight,offset});
+    }
+    offset+=token.length;
+  });
+  return glyphs;
+}
+function glyphRuns(glyphs){
+  const runs=[];
+  for(const {char,bold,highlight} of glyphs){
+    const last=runs.at(-1);
+    if(last&&last.bold===bold&&last.highlight===highlight)last.text+=char;
+    else runs.push({text:char,bold,highlight});
+  }
+  return runs;
+}
+function putText(target,glyphs){
+  target.replaceChildren(...glyphRuns(glyphs).map(({text,bold,highlight})=>{
+    let node=document.createTextNode(text);
+    for(const tag of [bold&&'strong',highlight&&'mark'].filter(Boolean)){
+      const span=document.createElement(tag);span.append(node);node=span;
+    }
+    return node;
+  }));
+}
+function splitCueText(source,offset){
+  const groups=[[],[]];
+  for(const glyph of inlineText(source))groups[Number(glyph.offset>=offset)].push(glyph);
+  return groups.map(group=>glyphRuns(group).map(({text,bold,highlight})=>{
+    const literal=text.replace(/[\\*=]/g,'\\$&'),b=bold?'**':'',h=highlight?'==':'';
+    return b+h+literal+h+b;
+  }).join(''));
+}
 // Stable, invisible line identifiers keep artwork, timing and comments with a line when it moves.
 function scriptVersion(scene){
   let h=2166136261;
@@ -7,10 +66,10 @@ function scriptVersion(scene){
 }
 function editableScript(scene){
   const out=['# '+scene.title,'<!-- scene '+encodeURIComponent(scene.id)+' '+scriptVersion(scene)+' -->','',
-    '> 新增一条用二级标题，例如「## 人物名 · 对白」。批注另起一行写「> 批注：……」。',''];
+    '> 新增一条用二级标题，例如「## 人物名 · 对白」。用 **文字** 加粗、==文字== 高亮。批注另起一行写「> 批注：……」。',''];
   for(const c of scene.cues){
     const heading=[c.speaker,kinds[c.kind]].filter(Boolean).join(' · ');
-    out.push('## '+heading+' <!-- cue '+encodeURIComponent(c.id)+' -->','',c.text,'',
+    out.push('## '+heading+' <!-- cue '+encodeURIComponent(c.id)+' -->','',cueSource(c),'',
       '> 播放：'+scriptSettings(scene,c),'');
     if(c.kind==='choice')for(const choice of c.choices)out.push('> 选项：'+choice.label);
     for(const n of state.notes.filter(n=>n.scene===scene.id&&n.cue===c.id))out.push('> 已存批注：'+n.text.replace(/\n/g,' '));
@@ -26,7 +85,7 @@ function readScript(md,scene){
   let block=null,insideComment=false;
   function finish(){
     if(!block)return;
-    const {row,body}=block;row.text=body.join('\n').trim();
+    const {row,body}=block;writeCueText(row,body.join('\n').trim());
     rows.push(row);
   }
   for(const line of md.replace(/\r\n?/g,'\n').split('\n')){
@@ -117,7 +176,7 @@ function bindSceneSheet(){
       if(row.onStage!=null)events.push(row.onStage?'在场 · '+project.assets[row.onStage]?.label:'人物离场');
       if(row.evidence!=null)events.push(row.evidence?'出示 · '+project.assets[row.evidence]?.label:'收起图片');
       if(events.length){const summary=document.createElement('span');summary.textContent=events.join('　');head.append(summary);}
-      body.rows=Math.min(5,Math.max(2,Math.ceil(row.text.length/40)));body.value=row.text;body.setAttribute('aria-label','第 '+(index+1)+' 条内容');body.oninput=()=>{row.text=body.value;};
+      body.rows=Math.min(5,Math.max(2,Math.ceil(row.text.length/40)));body.value=cueSource(row);body.setAttribute('aria-label','第 '+(index+1)+' 条内容');body.oninput=()=>{writeCueText(row,body.value);};
       function button(text,run,disabled=false){const b=document.createElement('button');b.textContent=text;b.onclick=run;b.disabled=disabled;tools.append(b);}
       button('插一句',()=>{const add={id:crypto.randomUUID(),kind:'speech',speaker:row.speaker||'',text:''};rows.splice(index+1,0,add);draw(add.id);});
       button('上移',()=>{rows.splice(index,1);rows.splice(index-1,0,row);draw(row.id);},index===0);

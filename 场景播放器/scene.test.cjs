@@ -50,3 +50,28 @@ test('Markdown reordering preserves stable identities, staging and separate comm
   scene.cues[0].text='Changed elsewhere';
   assert.throws(()=>read(previous,scene),/已修改/);
 });
+
+test('authors can move or remove a legacy highlight through a Markdown round trip',()=>{
+  const {scene,md,read}=fixture();
+  const cue=scene.cues[1];cue.text='One One';cue.highlight='One';
+  const source=md(scene);
+  assert.ok(source.includes('\n==One== One\n'));
+  const draft=read(source.replace('==One== One','One **==One==**'),scene);
+  assert.equal(draft.rows[1].text,'One **==One==**');
+  assert.equal(draft.rows[1].highlight,undefined);
+  assert.equal(read(source.replace('==One== One','One One'),scene).rows[1].highlight,undefined);
+});
+
+test('inline emphasis survives Unicode, partial reveal and splitting a styled sentence',()=>{
+  const context=vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'script.js'),'utf8'),context);
+  const source='A **bold ==🌙star==** Z';
+  const glyphs=context.inlineText(source);
+  const style=g=>[g.char,g.bold,g.highlight];
+  assert.deepEqual(style(glyphs.find(g=>g.char==='🌙')),['🌙',true,true]);
+  const halves=context.splitCueText(source,source.indexOf('star'));
+  const joined=[...context.inlineText(halves[0]),...context.inlineText(halves[1])];
+  assert.deepEqual(joined.map(style),[...glyphs].map(style));
+  assert.equal(context.inlineText('**unfinished').map(g=>g.char).join(''),'**unfinished');
+  assert.equal(context.inlineText('\\*\\*literal').map(g=>g.char).join(''),'**literal');
+});

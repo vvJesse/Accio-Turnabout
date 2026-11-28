@@ -17,7 +17,7 @@ function soundClip(kind,rate=24000) {
         value=(kind==='voice'?.15:.11)*triangle*Math.min(1,t/.003)*Math.exp(-65*t);
         break;
       }
-      case 'door':value=(slow*.85+wave(118)*.22)*burst(.01,32)+(wave(177+40*t)*.13+slow*.13)*burst(.14,7)+(wave(74)*.54+slow*.75)*burst(.46,15);break;
+      case 'door':value=(slow*.85+wave(118)*.22)*burst(.01,32)+(wave(177+40*t)*.13+slow*.13)*burst(.14,7)+(wave(74)*.54+slow*.75)*burst(.68,25);break;
       case 'paper':value=noise*.21*(burst(0,16)+burst(.13,18));break;
       case 'tap':value=(wave(240)*.2+noise*.15)*burst(0,43);break;
       case 'whistle':value=(wave(940)*.20+wave(1370)*.08)*burst(.04,3);break;

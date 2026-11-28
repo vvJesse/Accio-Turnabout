@@ -159,13 +159,17 @@ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 // Interpolate reciprocal depth across each scanline so overlapping walls, props,
 // and the swinging door occlude each other correctly from any chosen camera.
 const surfaceCache=new Map();
-function paintSurfaces(queue,bg,officeLight){
-  const w=1280,h=720,buffer=new ImageData(w,h),colors=new Uint32Array(buffer.data.buffer);
+const paperGrain=new Uint8Array(1280*720);
+for(let i=0,seed=29;i<paperGrain.length;i++){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;paperGrain[i]=seed>>>28;
+}
+function paintSurfaces(queue,bg,officeLight,left=0,top=0,w=1280,h=720){
+  const buffer=new ImageData(w,h),colors=new Uint32Array(buffer.data.buffer);
   const depth=new Float32Array(w*h);
   const rgb=parseInt(bg.slice(1),16);colors.fill((255<<24)|((rgb&255)<<16)|(rgb&65280)|(rgb>>16));
   for(const {xy,color} of queue){
-    const y0=Math.max(0,Math.ceil(Math.min(...xy.map(p=>p[1]))-.5));
-    const y1=Math.min(h,Math.ceil(Math.max(...xy.map(p=>p[1]))-.5));
+    const y0=Math.max(top,Math.ceil(Math.min(...xy.map(p=>p[1]))-.5));
+    const y1=Math.min(top+h,Math.ceil(Math.max(...xy.map(p=>p[1]))-.5));
     for(let y=y0;y<y1;y++){
       const sy=y+.5;let x0=Infinity,x1=-Infinity,z0=0,z1=0;
       for(let i=0,j=xy.length-1;i<xy.length;j=i++){
@@ -174,9 +178,9 @@ function paintSurfaces(queue,bg,officeLight){
         if(x<x0){x0=x;z0=z;}if(x>x1){x1=x;z1=z;}
       }
       if(x0>=x1)continue;
-      const start=Math.max(0,Math.ceil(x0-.5)),end=Math.min(w,Math.ceil(x1-.5));
+      const start=Math.max(left,Math.ceil(x0-.5)),end=Math.min(left+w,Math.ceil(x1-.5));
       const slope=(z1-z0)/(x1-x0);let z=z0+(start+.5-x0)*slope;
-      for(let i=y*w+start,limit=y*w+end;i<limit;i++,z+=slope){
+      for(let i=(y-top)*w+start-left,limit=(y-top)*w+end-left;i<limit;i++,z+=slope){
         if(z>depth[i]){depth[i]=z;colors[i]=color;}
       }
     }
@@ -184,11 +188,9 @@ function paintSurfaces(queue,bg,officeLight){
   // Project daylight through the actual office window onto the furniture and floor.
   // Working in room coordinates keeps the light in place when the camera moves.
   const light=officeLight,windowWeight=v=>Math.min(1,Math.max(0,v*3));
-  let seed=29;
-  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-    const i=y*w+x,n=colors[i];
-    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-    const grain=((seed>>>28)-7)*.28+2.4*(1-x/w);
+  for(let y=top;y<top+h;y++)for(let x=left;x<left+w;x++){
+    const i=(y-top)*w+x-left,n=colors[i];
+    const grain=(paperGrain[y*1280+x]-7)*.28+2.4*(1-x/1280);
     let warmth=0,ambient=0;
     if(light&&depth[i]){
       const z=1/depth[i],u=(x+.5-640)/light.lens,v=(360-y-.5)/light.lens;
@@ -245,7 +247,7 @@ function physicalProp(id,anchor,cue){
   return r.parts;
 }
 
-function renderRoom(g,key,scene,cue,doorOpen){
+function renderRoom(g,key,scene,cue,doorFraction=0){
   if(!roomCache.has(key))roomCache.set(key,createRoom(key));const room=roomCache.get(key);if(!room)return null;
   const layout=scene.layouts?.[key]||{};
   const shifted=(name,local)=>local.map((v,i)=>v+(layout[name]?.[i]||0));
@@ -279,22 +281,42 @@ function renderRoom(g,key,scene,cue,doorOpen){
   }
   function transformed(p,org,angle){const co=Math.cos(angle),si=Math.sin(angle);
     return [org[0]+co*p[0]+si*p[2],org[1]+p[1],org[2]-si*p[0]+co*p[2]];}
-  const cacheKey=JSON.stringify([key,layout,eye,aim,lens,doorOpen,cue.prop,cue.effect]);
-  if(!surfaceCache.has(cacheKey)){
-  function drawParts(parts,loose){
-    parts.forEach(part=>{
-      if(shot==='overhead'&&part.group==='ceiling')return;
+  const cacheKey=JSON.stringify([key,layout,eye,aim,lens,cue.prop,cue.effect]);
+  function drawParts(parts,loose=false,angle=0){
+    for(const part of parts){
+      if(shot==='overhead'&&part.group==='ceiling')continue;
       const org=loose?part.origin:shifted(part.group,part.origin);
-      const angle=part.turn+(key==='office'&&part.group==='door'&&doorOpen?-1.30:0);
-      submit(part.points.map(p=>transformed(p,org,angle)),paperTint(part.color,part.shade));
-    });
+      submit(part.points.map(p=>transformed(p,org,part.turn+angle)),paperTint(part.color,part.shade));
+    }
   }
-  drawParts(room.parts,false);if(objectParts)drawParts(objectParts,true);
-  const light=key==='office'?{eye,lens,front,right,up,window:shifted('window',room.objects.window)}:null;
-  const image=paintSurfaces(queue,room.clear,light);
-  if(surfaceCache.size>=10)surfaceCache.delete(surfaceCache.keys().next().value);
-  surfaceCache.set(cacheKey,image);
+  let base=surfaceCache.get(cacheKey);
+  if(!base){
+    const light=key==='office'?{eye,lens,front,right,up,window:shifted('window',room.objects.window)}:null;
+    const door=key==='office'?room.parts.filter(p=>p.group==='door'):[];
+    drawParts(door.length?room.parts.filter(p=>p.group!=='door'):room.parts);
+    if(objectParts)drawParts(objectParts,true);
+    const scenery=door.length?queue.slice():[];
+    const start=queue.length;drawParts(door);
+    base={image:paintSurfaces(queue,room.clear,light),scenery,closed:queue.slice(start),door,light,tiles:new Map()};
+    if(surfaceCache.size>=10)surfaceCache.delete(surfaceCache.keys().next().value);
+    surfaceCache.set(cacheKey,base);
   }
-  g.putImageData(surfaceCache.get(cacheKey),0,0);
+  g.putImageData(base.image,0,0);
+  if(doorFraction&&base.door.length){
+    // Only the swept area needs new pixels. Keep the original room depth and lighting.
+    let tile=base.tiles.get(doorFraction);
+    if(!tile){
+      queue.length=0;drawParts(base.door,false,-1.30*doorFraction);
+      const points=[...base.closed,...queue].flatMap(poly=>poly.xy);
+      const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+      const x=Math.max(0,Math.floor(Math.min(...xs))),y=Math.max(0,Math.floor(Math.min(...ys)));
+      const w=Math.min(1280,Math.ceil(Math.max(...xs)))-x,h=Math.min(720,Math.ceil(Math.max(...ys)))-y;
+      if(w>0&&h>0){
+        const image=paintSurfaces([...base.scenery,...queue],room.clear,base.light,x,y,w,h);
+        tile={image,x,y};base.tiles.set(doorFraction,tile);
+      }
+    }
+    if(tile)g.putImageData(tile.image,tile.x,tile.y);
+  }
   return {room,project,anchor:propAnchor,lens,hasProp:!!objectParts};
 }

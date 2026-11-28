@@ -30,7 +30,7 @@ main{max-width:1500px;margin:auto;padding:clamp(14px,2.2vw,32px) clamp(14px,3.8v
 #frame.film .location{display:none}
 #linebox[data-kind=title] #nameplate,#linebox[data-kind=title] .rule{display:none}
 #linebox[data-kind=title] #words{white-space:pre-line;color:#c4e4ae;text-align:center}
-#words mark{background:transparent;color:#ffdf87}
+#words strong,#read-text strong,#subtitle strong{font-weight:900}#subtitle mark,#words mark{background:transparent;color:#ffdf87}
 .exports{flex-wrap:wrap}#cuelist option:checked{font-weight:600}
 
 .sheet-head,.sheet-end{display:flex;align-items:center;justify-content:space-between;gap:8px}.sheet-head{margin-bottom:6px}

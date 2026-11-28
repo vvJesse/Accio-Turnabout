@@ -27,19 +27,33 @@ function download(){
   const url=URL.createObjectURL(new Blob([JSON.stringify({title:project.title,...state},null,2)],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='试演工作台-'+new Date().toISOString().replaceAll(':','-')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function cut(cue){
-  if(cue.kind==='action'||cue.kind==='animation')return [''];
-  if(cue.kind==='title')return [cue.text];
-  if(cue.kind==='record'&&cue.prop==='phone')return [cue.text.replace(/\n{2,}/g,'\n')];
-  const inner=cue.kind==='thought'?cue.text.replace(/^\s*[（(]|[）)]\s*$/gu,''):cue.text;
-  const limit=cue.kind==='record'?82:56, pages=[];let chars=Array.from(inner);
-  while(chars.length>limit){
-    let n=limit;for(let i=limit-1;i>=limit*.48;i--)if(/[。！？；，、！\n]/u.test(chars[i])){n=i+1;break;}
-    pages.push(chars.splice(0,n).join('').trim());
+function textPages(cue){
+  if(cue.kind==='action'||cue.kind==='animation')return [[]];
+  let chars=inlineText(cueSource(cue));
+  if(cue.kind==='title')return [chars];
+  if(cue.kind==='record'&&cue.prop==='phone')return [chars.filter((g,i)=>g.char!=='\n'||chars[i-1]?.char!=='\n')];
+  const thought=cue.kind==='thought',limit=cue.kind==='record'?82:56,pages=[];
+  function trim(page){
+    let a=0,b=page.length;
+    while(a<b&&!page[a].char.trim())a++;
+    while(b>a&&!page[b-1].char.trim())b--;
+    return page.slice(a,b);
   }
-  if(chars.length||!pages.length)pages.push(chars.join('').trim());
-  return cue.kind==='thought'?pages.map(t=>'（'+t+'）'):pages;
+  if(thought){
+    chars=trim(chars);
+    if(/[（(]/u.test(chars[0]?.char||''))chars.shift();
+    if(/[）)]/u.test(chars.at(-1)?.char||''))chars.pop();
+  }
+  while(chars.length>limit){
+    let n=limit;
+    for(let i=limit-1;i>=limit*.48;i--)if(/[。！？；，、\n]/u.test(chars[i].char)){n=i+1;break;}
+    pages.push(trim(chars.splice(0,n)));
+  }
+  if(chars.length||!pages.length)pages.push(trim(chars));
+  return thought?pages.map(p=>[{char:'（'},...p,{char:'）'}]):pages;
 }
+const plainPage=glyphs=>glyphs.map(g=>g.char).join('');
+const cut=cue=>textPages(cue).map(plainPage);
 function duration(cue,text){
   if(Number.isFinite(cue.hold))return Math.max(0,cue.hold);
   if(cue.kind==='action')return 1.6;
@@ -93,16 +107,13 @@ function inspectionView(){
 let renderToken=0, remaining=0, deadline=0, ready=false, animationFrame=0;
 let animation=null,animationAt=-1,rehearsal=null;
 let letters=[], visibleCount=0, pageMillis=0;
+let pageGlyphs=[],doorMotion=null;
 function showLetters(count){
   if(count===visibleCount)return;
-  visibleCount=count;
-  const target=$('words'),text=letters.slice(0,count).map(l=>l.char).join('');
-  const highlight=getCue().highlight,pos=highlight?text.indexOf(highlight):-1;
-  if(pos<0){target.textContent=text;return;}
-  const mark=document.createElement('mark');mark.textContent=highlight;
-  target.replaceChildren(text.slice(0,pos),mark,text.slice(pos+highlight.length));
+  visibleCount=count;putText($('words'),pageGlyphs.slice(0,count));
 }
 function revealAt(elapsed,audible=false){
+  if(doorMotion){doorMotion(elapsed);return;}
   if(animation){
     const t=elapsed/1000;
     stage.animationFrame(animation,t);
@@ -125,9 +136,9 @@ function schedule(){
   deadline=performance.now()+remaining;
   function tick(){
     revealAt(pageMillis-Math.max(0,deadline-performance.now()),true);
-    if(animation||visibleCount<letters.length)animationFrame=requestAnimationFrame(tick);
+    if(animation||doorMotion||visibleCount<letters.length)animationFrame=requestAnimationFrame(tick);
   }
-  if(animation||letters.length)tick();
+  if(animation||doorMotion||letters.length)tick();
   autoTimer=setTimeout(()=>{
     if(visibleCount>=letters.length || !letters.length){next();return;}
     // A zero hold still gives the last glyph one painted frame.
@@ -139,9 +150,9 @@ function schedule(){
 function paint(instant=false){
   const ticket=++renderToken,s=getScene(),c=getCue();
   clearTimeout(autoTimer);cancelAnimationFrame(animationFrame);ready=false;deadline=0;$('ending').hidden=!finished;$('place').textContent=project.assets[c.background]?.label||s.place;
-  animation=null;animationAt=-1;$('subtitle').hidden=true;
+  animation=null;doorMotion=null;animationAt=-1;$('subtitle').hidden=true;
   $('frame').classList.toggle('film',c.kind==='animation');
-  pages=cut(c);pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];
+  const styledPages=textPages(c);pages=styledPages.map(plainPage);pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];pageGlyphs=styledPages[pageIndex];
   letters=dialogueTrack(c,fullText);visibleCount=-1;
   const wait=textWait(s,c);
   pageMillis=letters.length && Number.isFinite(wait) ? letters.at(-1).at+Math.max(0,wait)*1000
@@ -151,18 +162,20 @@ function paint(instant=false){
   const key=c.background||s.background;
   $('inspection').hidden=mode!=='edit'||!project.assets[key]||!!project.assets[key].file;
   const view=inspectionView();
-  artWork=(c.kind==='animation'?stage.loadAnimation(c.clip):stage.draw(s,c,view)).then(film=>{
+  artWork=(c.kind==='animation'?stage.loadAnimation(c.clip):stage.draw(s,c,view,pageMillis)).then(film=>{
     if(ticket!==renderToken)return;
     if(c.kind==='animation'){
       animation=film;pageMillis=remaining=film.duration*1000;
-      $('subtitle').textContent=c.text;
+      putText($('subtitle'),inlineText(cueSource(c)));
       revealAt(mode==='edit'?(film.clip.caption?.[0]||0)*1000:0);
+    }else if(typeof film==='function'){
+      doorMotion=film;doorMotion(mode==='edit'?Math.min(850,pageMillis)*.50:0);
     }else if(view!=='cue'){ready=true;return;}
     else if(c.kind==='speech'||c.kind==='thought'||c.kind==='title'){
       $('linebox').dataset.kind=c.kind;$('linebox').hidden=false;
       $('nameplate').textContent=c.speaker;showLetters(mode==='edit'?letters.length:0);
     }else if(c.kind==='choice'){
-      $('decision').hidden=false;$('question').textContent=c.text;$('answers').replaceChildren();
+      $('decision').hidden=false;putText($('question'),inlineText(cueSource(c)));$('answers').replaceChildren();
       for(const answer of c.choices||[]){
         const btn=document.createElement('button');btn.textContent=answer.label;btn.disabled=mode!=='play';
         btn.onclick=()=>{const si=state.scenes.findIndex(s=>s.cues.some(c=>c.id===answer.target));
@@ -171,11 +184,7 @@ function paint(instant=false){
       }
     }else if(c.kind==='record'){
       $('read-source').textContent=project.assets[c.prop]?.label||'记录';$('read-title').textContent=c.heading||'记录';
-      const target=$('read-text');target.replaceChildren();
-      if(c.highlight&&fullText.includes(c.highlight)){
-        const idx=fullText.indexOf(c.highlight),mark=document.createElement('mark');mark.textContent=c.highlight;
-        target.append(fullText.slice(0,idx),mark,fullText.slice(idx+c.highlight.length));
-      }else target.textContent=fullText;
+      putText($('read-text'),pageGlyphs);
       $('readout').dataset.style=c.prop||'';$('readout').hidden=false;
     }
     ready=true;
@@ -226,7 +235,9 @@ function scriptSettings(scene,cue){
 }
 async function exportScene(format){
   try{
-    const res=await fetch('/api/export/'+format,{method:'POST',headers:{'Content-Type':'application/json','X-Workshop':token},body:JSON.stringify({scene:getScene(),notes:state.notes,settings:getScene().cues.map(c=>scriptSettings(getScene(),c))})});
+    const scene=getScene();
+    const cues=scene.cues.map(c=>({...c,exportRuns:glyphRuns(inlineText(cueSource(c)))}));
+    const res=await fetch('/api/export/'+format,{method:'POST',headers:{'Content-Type':'application/json','X-Workshop':token},body:JSON.stringify({scene:{...scene,cues},notes:state.notes,settings:scene.cues.map(c=>scriptSettings(scene,c))})});
     if(!res.ok)throw Error('导出失败');const url=URL.createObjectURL(await res.blob());
     const link=document.createElement('a');link.href=url;link.download=getScene().title+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){status(e.message,true);}
