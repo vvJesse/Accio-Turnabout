@@ -50,9 +50,19 @@ async function enableSound(){
   try{audio=audio||new AudioContext();await audio.resume();sound=audio.state==='running';updateSound();}catch{}
 }
 let mutedByUser=false,music;
+function defaultSceneMusic(scene){
+  const written=project.playback?.[scene.id]?.bgm;
+  if(written!=null)return written;
+  // Resolve against the script even when playback starts in the middle of a chapter.
+  for(let i=state.scenes.indexOf(scene)-1;i>=0;i--){
+    const previous=state.scenes[i];
+    const key=previous.bgm??project.playback?.[previous.id]?.bgm;
+    if(key!=null)return key;
+  }
+  return '';
+}
 function getMusic(scene=getScene(),cue=getCue()){
-  const defaults=project.playback?.[scene.id];
-  return cue.bgm??defaults?.musicByCue?.[cue.id]??defaults?.bgm??'';
+  return cue.bgm??scene.bgm??project.playback?.[scene.id]?.musicByCue?.[cue.id]??defaultSceneMusic(scene);
 }
 function syncMusic(){
   if(audio && !music)music=new SceneMusic(audio,e=>status(e.message,true));

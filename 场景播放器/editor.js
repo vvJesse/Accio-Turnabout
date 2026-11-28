@@ -13,7 +13,13 @@ class CueEditor {
     $('cuelist').onchange=()=>position(sceneIndex,getScene().cues.findIndex(c=>c.id===$('cuelist').value),true);
     const write=(field,value)=>{const c=getCue();c[field]=value;pageIndex=0;finished=false;markChanged();paint(true);this.refresh();};
     const tracks=entries.filter(([,a])=>a.role==='bgm');
-    $('music').replaceChildren(option('inherit','沿用本幕'),option('','无音乐'),...tracks.map(([id,a])=>option(id,a.label)));
+    for(const id of ['scene-music','music']){
+      $(id).replaceChildren(option('inherit','默认'),option('','无音乐'),...tracks.map(([key,a])=>option(key,a.label)));
+    }
+    $('scene-music').onchange=()=>{
+      getScene().bgm=$('scene-music').value==='inherit'?null:$('scene-music').value;
+      markChanged();paint(true);this.refresh();
+    };
     $('music').onchange=()=>write('bgm',$('music').value==='inherit'?null:$('music').value);
     $('text-wait').onchange=()=>{
       const input=$('text-wait');
@@ -80,6 +86,10 @@ class CueEditor {
   }
   refresh(){
     const s=getScene(),c=getCue();this.list();
+    const baseline=defaultSceneMusic(s);
+    const hasScore=project.playback?.[s.id]?.bgm!=null;
+    $('scene-music').options[0].textContent=(hasScore?'剧本配乐':'沿用上一幕')+' · '+(project.assets[baseline]?.label||'无音乐');
+    $('scene-music').value=s.bgm??'inherit';
     const inherited=getMusic(s,{id:c.id});
     $('music').options[0].textContent='沿用本幕 · '+(project.assets[inherited]?.label||'无音乐');
     $('music').value=c.bgm??'inherit';
@@ -146,7 +156,7 @@ class CueEditor {
   copySettings(parent,cue){
     if(parent.background)cue.background=parent.background;
     const defaults=project.playback?.[getScene().id];
-    if(parent.bgm!=null || defaults?.musicByCue?.[parent.id]!=null)cue.bgm=getMusic(getScene(),parent);
+    if(parent.bgm!=null || (getScene().bgm==null && defaults?.musicByCue?.[parent.id]!=null))cue.bgm=getMusic(getScene(),parent);
     if(['speech','thought'].includes(cue.kind) && parent.afterText!=null)cue.afterText=parent.afterText;
     if(cue.kind==='speech' && cue.speaker===parent.speaker && parent.portraitKey)cue.portraitKey=parent.portraitKey;
   }
