@@ -11,7 +11,7 @@ def w(tag):
 def entries(scene, notes, settings):
     for index, cue in enumerate(scene['cues']):
         kind = cue['kind']
-        label = {'action':'场景动作', 'thought':cue['speaker']+' · 心声',
+        label = {'animation':'动画字幕','title':'时间地点','action':'场景动作', 'thought':cue['speaker']+' · 心声',
                  'record':cue.get('heading') or '画面文字', 'speech':cue['speaker'], 'choice':'关键判断'}.get(kind,kind)
         text = cue['text']
         if kind=='thought':

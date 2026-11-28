@@ -85,7 +85,8 @@ async function render(args) {
           const events=part||!getCue().sfx?[]:[{at:0,kind:getCue().sfx}];
           for(const l of letters)if(l.sound)events.push({at:l.at,kind:l.sound});
           // One still per distinct on-screen string, kept for its exact number of frames.
-          const starts=[...new Set([0,...letters.map(l=>Math.ceil(l.at/40))])].filter(n=>n<total);
+          if(animation)events.push(...(animation.clip.sounds||[]));
+          const starts=animation?Array.from({length:total},(_,n)=>n):[...new Set([0,...letters.map(l=>Math.ceil(l.at/40))])].filter(n=>n<total);
           return {pages:pages.length,total,starts,events,music:getMusic()};
         },{...cue,part});
         pagesInCue=data.pages;

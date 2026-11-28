@@ -30,13 +30,13 @@ function soundClip(kind,rate=24000) {
 }
 // The browser and the video exporter use the same letter and sound timestamps.
 function dialogueTrack(cue,text){
-  if(cue.kind!=='speech'&&cue.kind!=='thought')return [];
+  if(!['speech','thought','title'].includes(cue.kind))return [];
   const letters=[];let at=40,lastSound=-Infinity;
   for(const char of Array.from(text)){
     const punctuation=/[\p{P}\p{Z}\s]/u.test(char);
     const beep=!punctuation&&at-lastSound>=92;
     if(beep)lastSound=at;
-    letters.push({at,char,sound:beep?(cue.kind==='speech'?'voice':'inner'):''});
+    letters.push({at,char,sound:beep?(cue.kind==='thought'?'inner':'voice'):''});
     at+=/[。！？!?…]/u.test(char)?160:/[，、；：,;:]/u.test(char)?105:48;
   }
   return letters;

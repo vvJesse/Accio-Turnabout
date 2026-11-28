@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const option = (value,label) => new Option(label,value);
-const kinds = {speech:'对白',thought:'内心',action:'场景动作',record:'画面文字',choice:'关键判断'};
+const kinds = {speech:'对白',thought:'内心',action:'场景动作',record:'画面文字',choice:'关键判断',title:'时间地点',animation:'动画字幕'};
 let project,state,token,stage,editor,sceneIndex=0,cueIndex=0,pageIndex=0;
 let pages=[],fullText='',autoTimer,auto=false,sound=false,audio,finished=false,mode='edit';
 let version=0,saved=0,saving=false,saveTimer,conflict=false,artWork;
@@ -28,7 +28,8 @@ function download(){
   const link=document.createElement('a');link.href=url;link.download='试演工作台-'+new Date().toISOString().replaceAll(':','-')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function cut(cue){
-  if(cue.kind==='action')return [''];
+  if(cue.kind==='action'||cue.kind==='animation')return [''];
+  if(cue.kind==='title')return [cue.text];
   if(cue.kind==='record'&&cue.prop==='phone')return [cue.text.replace(/\n{2,}/g,'\n')];
   const inner=cue.kind==='thought'?cue.text.replace(/^\s*[（(]|[）)]\s*$/gu,''):cue.text;
   const limit=cue.kind==='record'?82:56, pages=[];let chars=Array.from(inner);
@@ -69,7 +70,7 @@ function syncMusic(){
   if(music)music.update(getMusic(),mode==='play'&&auto&&!finished,sound);
 }
 function textWait(scene,cue){
-  return cue.afterText??project.playback?.[scene.id]?.afterText;
+  return cue.afterText??scene.afterText??project.playback?.[scene.id]?.afterText;
 }
 const buffers=new Map();
 function updateSound(){$('sound').textContent=sound?'声音 开':'声音 关';$('sound').setAttribute('aria-pressed',sound);}
@@ -90,12 +91,26 @@ function inspectionView(){
   return mode==='edit'&&!$('inspection').hidden?$('inspection-view').value:'cue';
 }
 let renderToken=0, remaining=0, deadline=0, ready=false, animationFrame=0;
+let animation=null,animationAt=-1,rehearsal=null;
 let letters=[], visibleCount=0, pageMillis=0;
 function showLetters(count){
   if(count===visibleCount)return;
-  visibleCount=count;$('words').textContent=letters.slice(0,count).map(l=>l.char).join('');
+  visibleCount=count;
+  const target=$('words'),text=letters.slice(0,count).map(l=>l.char).join('');
+  const highlight=getCue().highlight,pos=highlight?text.indexOf(highlight):-1;
+  if(pos<0){target.textContent=text;return;}
+  const mark=document.createElement('mark');mark.textContent=highlight;
+  target.replaceChildren(text.slice(0,pos),mark,text.slice(pos+highlight.length));
 }
 function revealAt(elapsed,audible=false){
+  if(animation){
+    const t=elapsed/1000;
+    stage.animationFrame(animation,t);
+    const span=animation.clip.caption||[0,animation.duration];
+    $('subtitle').hidden=!getCue().text||t<span[0]||t>=span[1];
+    if(audible)for(const e of animation.clip.sounds||[])if(e.at>animationAt&&e.at<=elapsed)playSound(e.kind);
+    animationAt=elapsed;return;
+  }
   let count=0;while(count<letters.length&&letters[count].at<=elapsed)count++;
   if(audible&&count>visibleCount){
     const beat=letters.slice(visibleCount,count).find(l=>l.sound);
@@ -110,9 +125,9 @@ function schedule(){
   deadline=performance.now()+remaining;
   function tick(){
     revealAt(pageMillis-Math.max(0,deadline-performance.now()),true);
-    if(visibleCount<letters.length)animationFrame=requestAnimationFrame(tick);
+    if(animation||visibleCount<letters.length)animationFrame=requestAnimationFrame(tick);
   }
-  if(letters.length)tick();
+  if(animation||letters.length)tick();
   autoTimer=setTimeout(()=>{
     if(visibleCount>=letters.length || !letters.length){next();return;}
     // A zero hold still gives the last glyph one painted frame.
@@ -124,6 +139,8 @@ function schedule(){
 function paint(instant=false){
   const ticket=++renderToken,s=getScene(),c=getCue();
   clearTimeout(autoTimer);cancelAnimationFrame(animationFrame);ready=false;deadline=0;$('ending').hidden=!finished;$('place').textContent=project.assets[c.background]?.label||s.place;
+  animation=null;animationAt=-1;$('subtitle').hidden=true;
+  $('frame').classList.toggle('film',c.kind==='animation');
   pages=cut(c);pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];
   letters=dialogueTrack(c,fullText);visibleCount=-1;
   const wait=textWait(s,c);
@@ -134,10 +151,14 @@ function paint(instant=false){
   const key=c.background||s.background;
   $('inspection').hidden=mode!=='edit'||!project.assets[key]||!!project.assets[key].file;
   const view=inspectionView();
-  artWork=stage.draw(s,c,view).then(()=>{
+  artWork=(c.kind==='animation'?stage.loadAnimation(c.clip):stage.draw(s,c,view)).then(film=>{
     if(ticket!==renderToken)return;
-    if(view!=='cue'){ready=true;return;}
-    if(c.kind==='speech'||c.kind==='thought'){
+    if(c.kind==='animation'){
+      animation=film;pageMillis=remaining=film.duration*1000;
+      $('subtitle').textContent=c.text;
+      revealAt(mode==='edit'?(film.clip.caption?.[0]||0)*1000:0);
+    }else if(view!=='cue'){ready=true;return;}
+    else if(c.kind==='speech'||c.kind==='thought'||c.kind==='title'){
       $('linebox').dataset.kind=c.kind;$('linebox').hidden=false;
       $('nameplate').textContent=c.speaker;showLetters(mode==='edit'?letters.length:0);
     }else if(c.kind==='choice'){
@@ -199,7 +220,9 @@ function scriptSettings(scene,cue){
   let timing='';
   if(['speech','thought'].includes(cue.kind))timing='字出完后停 '+(wait??'自动')+(wait==null?'':' 秒');
   if(['record','action'].includes(cue.kind))timing='画面停留 '+cut(cue).map(p=>+duration(cue,p).toFixed(2)).join(' / ')+' 秒';
-  return ['场景 · '+bg,'立绘 · '+figure,'配乐 · '+bgm,timing].filter(Boolean).join('　｜　');
+  const evidence=assets[stage.setting(scene,cue,'evidence')]?.label;
+  if(cue.kind==='animation')return '动画 · '+(assets[cue.clip]?.label||'')+'　｜　配乐 · '+bgm;
+  return [evidence?'出示 · '+evidence:'','场景 · '+bg,'立绘 · '+figure,'配乐 · '+bgm,timing].filter(Boolean).join('　｜　');
 }
 async function exportScene(format){
   try{
@@ -208,7 +231,22 @@ async function exportScene(format){
     const link=document.createElement('a');link.href=url;link.download=getScene().title+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){status(e.message,true);}
 }
+async function exportVideo(){
+  const button=$('video-export'),scene=getScene();
+  button.disabled=true;button.textContent='正在导出…';
+  try{
+    await persist();
+    while(saving)await new Promise(resolve=>setTimeout(resolve,40));
+    if(version!==saved)throw Error('请先保存本幕修改再导出');
+    const res=await fetch('/api/export/video',{method:'POST',headers:{'Content-Type':'application/json','X-Workshop':token},body:JSON.stringify({scene:scene.id,revision:state.revision})});
+    if(!res.ok)throw Error((await res.json()).error||'导出失败');
+    const url=URL.createObjectURL(await res.blob()),a=document.createElement('a');
+    a.href=url;a.download=scene.title+'.mp4';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(e){status(e.message,true);}
+  finally{button.disabled=false;button.textContent='本幕视频';}
+}
 async function playFrom(si,ci){
+  if(mode==='edit')rehearsal=[si,ci];
   await enableSound();if(music)music.update('',false,false);setMode('play',false);position(si,ci);setAuto(true);
 }
 async function start(){
@@ -220,7 +258,7 @@ async function start(){
   $('chapter').onchange=()=>position(state.scenes.findIndex(s=>s.chapter===+$('chapter').value));
   $('scene').onchange=()=>position(state.scenes.findIndex(s=>s.id===$('scene').value));
   $('demo').onclick=()=>playFrom(state.scenes.findIndex(s=>s.id===project.sample),0);
-  $('view-play').onclick=()=>playFrom(sceneIndex,cueIndex);$('view-edit').onclick=()=>{setMode('edit');paint(true);};
+  $('view-play').onclick=()=>playFrom(sceneIndex,cueIndex);$('view-edit').onclick=()=>{setMode('edit');if(rehearsal){position(...rehearsal,true);rehearsal=null;}else paint(true);};
   $('forward').onclick=next;$('back').onclick=previous;
   $('start-play').onclick=()=>playFrom(sceneIndex,cueIndex);
   $('auto').onclick=async()=>{
@@ -230,7 +268,7 @@ async function start(){
   };
   $('sound').onclick=async()=>{mutedByUser=sound;if(sound)sound=false;else await enableSound();updateSound();syncMusic();};
   $('backup').onclick=download;$('retry').onclick=persist;
-  for(const format of ['md','docx'])$(format).onclick=()=>exportScene(format);
+  $('docx').onclick=()=>exportScene('docx');bindScriptFiles();bindSceneSheet();$('video-export').onclick=exportVideo;
   document.addEventListener('keydown',e=>{
     if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.repeat||e.target.closest('input,textarea,select,button,summary,dialog,#desk'))return;
     if(e.key===' '&&mode==='play'){e.preventDefault();$('auto').click();}
@@ -238,7 +276,7 @@ async function start(){
   });
   window.addEventListener('beforeunload',e=>{if(version!==saved){e.preventDefault();e.returnValue='';}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();});
-  const params=new URLSearchParams(location.search), startId=params.get('scene')||project.sample;
+  const params=new URLSearchParams(location.search), startId=params.get('scene')||project.startScene||project.sample;
   stage.useDraft=params.get('art')==='review';
   $('inspection-view').onchange=()=>{paint(true);editor.refresh();};
   const si=Math.max(0,state.scenes.findIndex(s=>s.id===startId));

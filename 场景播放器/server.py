@@ -1,5 +1,8 @@
 """运行本机试演工作台，底稿只读，修改按版本原子保存。"""
 import argparse
+import copy
+import subprocess
+import shutil
 import fcntl
 import hashlib
 import json
@@ -15,7 +18,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 UI = Path(__file__).resolve().parent
-PUBLIC = {'index.html', 'style.css', 'stage.js', 'app.js', 'editor.js', 'sets.js', 'sound.js'}
+PUBLIC = {'index.html', 'style.css', 'stage.js', 'app.js', 'editor.js', 'sets.js', 'sound.js', 'script.js'}
 LIMIT = 8 * 1024 * 1024
 
 def write_atomic(path, data):
@@ -45,7 +48,9 @@ def validate(project, state):
             if not isinstance(cue['id'], str) or not cue['id'] or cue['id'] in ids:
                 raise ValueError('台词编号重复或无效')
             ids.add(cue['id'])
-            if cue['kind'] not in ('speech','thought','action','record','choice') or not all(isinstance(cue[k],str) for k in ('text','speaker')):
+            if cue['kind']=='animation' and project['assets'].get(cue.get('clip'),{}).get('role')!='animation':
+                raise ValueError('请选择有效的动画素材')
+            if cue['kind'] not in ('speech','thought','action','record','choice','animation','title') or not all(isinstance(cue[k],str) for k in ('text','speaker')):
                 raise ValueError('台词格式有误')
     for scene in scenes:
         for cue in scene['cues']:
@@ -66,10 +71,17 @@ class Workshop:
         self.state_path = folder/'工作台.json'
         self.backup = folder/'工作台.上次保存.json'
         self.mutex = threading.Lock()
+        self.render_lock = threading.Lock()
         self.token = secrets.token_urlsafe(24)
         self.media = {}
+        self.pictures = folder/'图片'
+        self.pictures.mkdir(exist_ok=True)
+        for info in self.pictures.glob('*.json'):
+            asset=json.loads(info.read_text())
+            self.project['assets'][info.stem]=asset
+            self.media[info.stem]=self.pictures/asset['file']
         for key,a in self.project['assets'].items():
-            if 'file' in a:
+            if 'file' in a and key not in self.media:
                 path = (base.parent/a['file']).resolve()
                 allowed = {'.wav'} if a.get('role')=='bgm' else {'.png','.jpg','.jpeg','.webp'}
                 if not path.is_relative_to(media) or path.suffix.lower() not in allowed:
@@ -81,6 +93,55 @@ class Workshop:
             for cue in scene['cues']:
                 cue['kind']={'narration':'action','still':'action','inspect':'record'}.get(cue['kind'],cue['kind'])
         validate(self.project,self.state)
+
+    def add_picture(self, data, name):
+        if data.startswith(b'\x89PNG\r\n\x1a\n'): suffix='.png'
+        elif data.startswith(b'\xff\xd8\xff'): suffix='.jpg'
+        elif data.startswith(b'RIFF') and data[8:12]==b'WEBP': suffix='.webp'
+        else: raise ValueError('请选择 PNG、JPEG 或 WebP 图片')
+        key='pic-'+hashlib.sha256(data).hexdigest()
+        with self.mutex:
+            if key not in self.media:
+                asset=dict(role='picture',file=key+suffix,label=Path(name).stem[:120] or '图片')
+                path=self.pictures/asset['file']
+                write_atomic(path,data)
+                write_atomic(self.pictures/(key+'.json'),json.dumps(asset,ensure_ascii=False).encode())
+                self.media[key]=path
+                self.project['assets'][key]=asset
+            return dict(id=key,asset=self.project['assets'][key])
+
+    def render_scene(self, scene_id, revision):
+        if not self.render_lock.acquire(blocking=False):
+            raise ValueError('另一幕正在导出，请等它结束')
+        try:
+            with self.mutex:
+                if not any(s['id']==scene_id for s in self.state['scenes']):
+                    raise ValueError('未找到这幕')
+                if self.state['revision']!=revision:
+                    raise ValueError('本幕已在其他窗口修改，请重新载入后导出')
+                snapshot=copy.copy(self)
+                snapshot.state=copy.deepcopy(self.state)
+                snapshot.project=copy.deepcopy(self.project)
+                snapshot.media=self.media.copy()
+                snapshot.token=secrets.token_urlsafe(24)
+            node=shutil.which('node')
+            if not node: raise ValueError('无法找到 Node 视频导出程序')
+            with ThreadingHTTPServer(('127.0.0.1',0),Handler) as reader, tempfile.TemporaryDirectory() as folder:
+                reader.authority='127.0.0.1:'+str(reader.server_port)
+                reader.app=snapshot
+                thread=threading.Thread(target=reader.serve_forever,daemon=True)
+                thread.start()
+                try:
+                    out=Path(folder)/'scene.mp4'
+                    result=subprocess.run([node,str(UI/'render.cjs'),'--url','http://'+reader.authority,
+                        '--scene',scene_id,'--out',str(out)],capture_output=True,text=True)
+                    if result.returncode: raise ValueError('视频导出失败：'+result.stderr.strip()[-300:])
+                    return out.read_bytes()
+                finally:
+                    reader.shutdown()
+                    thread.join()
+        finally:
+            self.render_lock.release()
 
     def save(self, new):
         with self.mutex:
@@ -124,13 +185,17 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(path.read_bytes(),mimetypes.guess_type(path)[0] or 'application/octet-stream')
     def do_POST(self):
         app=self.server.app
-        if self.path not in ('/api/save','/api/export/md','/api/export/docx'): return self.obj({},404)
+        if self.path not in ('/api/save','/api/export/md','/api/export/docx','/api/export/video','/api/picture'): return self.obj({},404)
         if self.headers.get('Host')!=self.server.authority or self.headers.get('Origin')!='http://'+self.server.authority or self.headers.get('X-Workshop')!=app.token:
             return self.obj({},403)
         try:
             size=int(self.headers.get('Content-Length',0))
             if not 0<size<=LIMIT: return self.obj(dict(error='修改数据超出大小限制'),413)
+            if self.path=='/api/picture':
+                return self.obj(app.add_picture(self.rfile.read(size),unquote(self.headers.get('X-Name',''))))
             data=json.loads(self.rfile.read(size))
+            if self.path=='/api/export/video':
+                return self.reply(app.render_scene(data['scene'],data['revision']),'video/mp4')
             if self.path.startswith('/api/export/'):
                 fmt=self.path.rsplit('/',1)[1]
                 mime='text/markdown; charset=utf-8' if fmt=='md' else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'

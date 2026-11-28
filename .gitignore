@@ -47,6 +47,8 @@
 !/文稿工具/视图.html.in
 !/场景播放器/app.js
 !/场景播放器/editor.js
+!/场景播放器/script.js
+!/场景播放器/scene.test.cjs
 !/场景播放器/index.html
 !/场景播放器/server.py
 !/场景播放器/stage.js
