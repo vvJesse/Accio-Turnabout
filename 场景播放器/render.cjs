@@ -82,7 +82,8 @@ async function render(args) {
     list.push("file '"+frames.at(-1).name+"'");
     fs.writeFileSync(path.join(tmp,'frames.txt'),list.join('\n')+'\n');fs.writeFileSync(path.join(tmp,'track.wav'),wav(frames));
     const encoded=path.join(tmp,'clip.mp4');
-    const result=spawnSync('ffmpeg',['-nostdin','-v','error','-f','concat','-safe','1','-i','frames.txt','-i','track.wav','-vf','fps=25,format=yuv420p','-c:v','libx264','-tune','stillimage','-preset','veryfast','-crf','20','-c:a','aac','-b:a','96k','-movflags','+faststart','-shortest',encoded],{cwd:tmp,stdio:'inherit'});
+    const duration=(frames.reduce((sum,f)=>sum+f.count,0)/25).toFixed(2);
+    const result=spawnSync('ffmpeg',['-nostdin','-v','error','-f','concat','-safe','1','-i','frames.txt','-i','track.wav','-vf','fps=25,format=yuv420p','-c:v','libx264','-tune','stillimage','-preset','veryfast','-crf','20','-c:a','aac','-b:a','96k','-movflags','+faststart','-t',duration,encoded],{cwd:tmp,stdio:'inherit'});
     if(result.error||result.status!==0)throw result.error||Error('视频编码失败');
     fs.copyFileSync(encoded,out,fs.constants.COPYFILE_EXCL);
   }finally{if(browser)await browser.close();fs.rmSync(tmp,{recursive:true,force:true});}
