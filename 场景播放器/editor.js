@@ -77,7 +77,7 @@ class CueEditor {
     const room=roomCache.get(key)||createRoom(key);
     const last=$('fixture').value;
     const labels={doorframe:'门框',certificate:'证书',plant:'盆栽',rug:'地毯',lamp:'台灯',files:'桌上卷宗',desk:'桌子',door:'门',window:'窗',sofa:'沙发',seat:'座位',sideSeat:'侧座',rack:'行李架',kiosk:'报摊',basket:'蛋篮',pillar:'站台立柱',lamps:'灯具',platform:'站台'};
-    const names=room?Object.keys(room.objects).filter(k=>k!=='walls'&&k!=='floor'):[];
+    const names=room?Object.keys(room.objects).filter(k=>!['walls','floor','ceiling'].includes(k)):[];
     if(room&&c.prop)names.push(c.prop);
     $('fixture').replaceChildren(...names.map(id=>option(id,labels[id]||project.assets[id]?.label||(id.startsWith('shelf')?'书架 '+id.slice(5):id))));
     if(names.includes(last))$('fixture').value=last;
@@ -113,7 +113,7 @@ class CueEditor {
     const s=getScene(),key=getCue().background||s.background,id=$('fixture').value;
     const v=s.layouts?.[key]?.[id]||[0,0,0];[...$('transform').querySelectorAll('input')].forEach((el,i)=>{el.value=v[i];el.disabled=!id;});
   }
-  assets(){return stage.visibleAssets(getScene(),getCue());}
+  assets(){return stage.visibleAssets(getScene(),getCue()).filter(id=>inspectionView()==='cue'||project.assets[id].role!=='actor');}
   insert(split){
     const c=getCue();let add;
     if(split){
@@ -156,7 +156,7 @@ class CueEditor {
   }
   switchDraft(){
     const value=$('target').value;
-    this.draftKey=getScene().id+'/'+value+'/'+getCue().id;this.picking=false;this.pinUI();
+    this.draftKey=getScene().id+'/'+value+'/'+getCue().id+'/'+inspectionView();this.picking=false;this.pinUI();
     $('comment').value=this.drafts.get(this.draftKey)||'';
   }
   pinUI(pin=this.pinDrafts.get(this.draftKey)){
@@ -170,7 +170,7 @@ class CueEditor {
     const text=$('comment').value.trim();if(!text){$('comment').focus();return;}
     const scope=$('target').value,s=getScene(),c=getCue();
     state.notes.push({id:crypto.randomUUID(),scene:s.id,cue:c.id,scope,label:$('target').selectedOptions[0].textContent,quote:c.text,
-      text,pin:this.pinDrafts.get(this.draftKey)||null,done:false,created:new Date().toISOString()});
+      view:inspectionView(),draftArt:!!stage.useDraft,text,pin:this.pinDrafts.get(this.draftKey)||null,done:false,created:new Date().toISOString()});
     this.pinDrafts.delete(this.draftKey);this.pinUI();this.drafts.delete(this.draftKey);$('comment').value='';markChanged();this.showNotes();
   }
   showNotes(){
@@ -198,7 +198,7 @@ class CueEditor {
       }
       const go=document.createElement('button');
       if(targetCue<0){go.disabled=true;go.textContent='原句已删除';const quote=document.createElement('small');quote.textContent='留存原句：'+n.quote;box.append(quote,document.createElement('br'));}
-      else{go.textContent=originalFrame?'定位画面':'定位对象';go.onclick=()=>{position(targetScene,targetCue,true);this.pinUI(originalFrame?n.pin:null);};}
+      else{go.textContent=originalFrame?'定位画面':'定位对象';go.onclick=()=>{$('inspection-view').value=originalFrame?n.view||'cue':'cue';stage.useDraft=!!n.draftArt;position(targetScene,targetCue,true);this.pinUI(originalFrame?n.pin:null);};}
       const done=document.createElement('button');done.textContent=n.done?'重新打开':'标记已处理';done.onclick=()=>{n.done=!n.done;markChanged();this.showNotes();};box.append(go,done);list.append(box);
     }
   }

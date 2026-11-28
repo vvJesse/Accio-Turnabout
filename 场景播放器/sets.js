@@ -28,8 +28,9 @@ class Room {
   }
   wall(color){
     this.add('walls',[0,0,0],()=>{this.box(0,2.1,-4.15,14,4.2,.2,color);this.box(-6.9,2.1,.6,.18,4.2,9.6,color);
-      this.box(6.9,2.1,.6,.18,4.2,9.6,color);this.box(0,4.21,.7,14,.15,10,'#d6c9ac');
+      this.box(6.9,2.1,.6,.18,4.2,9.6,color);
       this.box(0,.13,-3.99,14,.24,.08,'#655342');this.box(0,4.01,-4.0,14,.13,.10,'#d3b589');});
+    this.add('ceiling',[0,0,0],()=>this.box(0,4.21,.7,14,.15,10,'#d6c9ac'));
   }
   window(x,width,train=false){
     this.add('window',[x,1.05,-3.9],()=>{
@@ -210,7 +211,7 @@ function renderRoom(g,key,scene,cue,doorOpen){
   const propAnchor=shifted(cue.prop,tableAnchor);
   if(cue.effect==='drop')propAnchor[1]=.19;
   const objectParts=physicalProp(cue.prop,propAnchor,cue);
-  if(shot==='object'||cue.prop==='bills'){eye=[propAnchor[0]+.22,propAnchor[1]+.78,propAnchor[2]+.80];aim=propAnchor;lens=790;}
+  if(shot==='object'||(cue.prop==='bills'&&!cue.survey)){eye=[propAnchor[0]+.22,propAnchor[1]+.78,propAnchor[2]+.80];aim=propAnchor;lens=790;}
   if(shot==='side'){eye=[-3.4,1.9,3.65];aim=[0,1.45,-2.1];}
   if(shot==='overhead'){eye=[.15,7.5,1.5];aim=[0,0,-1];lens=670;}
   const front=normalized(minus(aim,eye)),right=normalized(cross(front,[0,1,0])),up=cross(right,front);
@@ -234,6 +235,7 @@ function renderRoom(g,key,scene,cue,doorOpen){
   if(!surfaceCache.has(cacheKey)){
   function drawParts(parts,loose){
     parts.forEach(part=>{
+      if(shot==='overhead'&&part.group==='ceiling')return;
       const org=loose?part.origin:shifted(part.group,part.origin);
       const angle=part.turn+(key==='office'&&part.group==='door'&&doorOpen?-1.30:0);
       submit(part.points.map(p=>transformed(p,org,angle)),paperTint(part.color,part.shade));

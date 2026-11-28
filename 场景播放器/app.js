@@ -58,6 +58,9 @@ function selectMenus(){
   const s=getScene();$('chapter').value=String(s.chapter);
   $('scene').replaceChildren(...state.scenes.filter(x=>x.chapter===s.chapter).map(x=>option(x.id,x.title)));$('scene').value=s.id;
 }
+function inspectionView(){
+  return mode==='edit'&&!$('inspection').hidden?$('inspection-view').value:'cue';
+}
 let renderToken=0,remaining=0,deadline=0,ready=false;
 function schedule(){
   clearTimeout(autoTimer);if(!auto||!ready||mode!=='play'||finished||getCue().kind==='choice')return;
@@ -69,8 +72,12 @@ function paint(instant=false){
   pages=cut(c);pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];
   remaining=duration(c,fullText)*1000;
   $('decision').hidden=true;$('linebox').hidden=true;$('readout').hidden=true;$('words').textContent='';
-  artWork=stage.draw(s,c).then(()=>{
+  const key=c.background||s.background;
+  $('inspection').hidden=mode!=='edit'||!project.assets[key]||!!project.assets[key].file;
+  const view=inspectionView();
+  artWork=stage.draw(s,c,view).then(()=>{
     if(ticket!==renderToken)return;
+    if(view!=='cue'){ready=true;return;}
     if(c.kind==='speech'||c.kind==='thought'){
       $('linebox').dataset.kind=c.kind;$('linebox').hidden=false;
       $('nameplate').textContent=c.speaker;$('words').textContent=fullText;
@@ -139,7 +146,7 @@ async function start(){
   $('chapter').onchange=()=>position(state.scenes.findIndex(s=>s.chapter===+$('chapter').value));
   $('scene').onchange=()=>position(state.scenes.findIndex(s=>s.id===$('scene').value));
   $('demo').onclick=()=>{enableSound();setMode('play');position(state.scenes.findIndex(s=>s.id===project.sample));};
-  $('view-play').onclick=()=>{enableSound();setMode('play');paint();};$('view-edit').onclick=()=>setMode('edit');
+  $('view-play').onclick=()=>{enableSound();setMode('play');paint();};$('view-edit').onclick=()=>{setMode('edit');paint(true);};
   $('forward').onclick=next;$('back').onclick=previous;
   $('auto').onclick=()=>{if(finished){position(0);setAuto(true);}else setAuto(!auto);};
   $('sound').onclick=async()=>{if(sound)sound=false;else{audio=audio||new AudioContext();await audio.resume();sound=true;}updateSound();};
@@ -153,7 +160,13 @@ async function start(){
   window.addEventListener('beforeunload',e=>{if(version!==saved){e.preventDefault();e.returnValue='';}});
   document.addEventListener('visibilitychange',()=>{if(document.hidden)persist();});
   const params=new URLSearchParams(location.search), startId=params.get('scene')||project.sample;
-  setMode(params.get('mode')==='play'?'play':'edit');position(Math.max(0,state.scenes.findIndex(s=>s.id===startId)));
+  stage.useDraft=params.get('art')==='review';
+  $('inspection-view').onchange=()=>{paint(true);editor.refresh();};
+  const si=Math.max(0,state.scenes.findIndex(s=>s.id===startId));
+  const ci=Math.max(0,state.scenes[si].cues.findIndex(c=>c.id===params.get('cue')));
+  if(['front','side','overhead'].includes(params.get('inspect')))$('inspection-view').value=params.get('inspect');
+  setMode(params.get('mode')==='play'?'play':'edit');position(si,ci);
+  if(params.has('inspect')&&mode==='edit')editor.selectTab('notes');
   status(state.revision?'已保存到本机':'本地底稿');
 }
 start().catch(e=>status(e.message,true));
