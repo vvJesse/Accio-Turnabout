@@ -76,7 +76,7 @@ class CueEditor {
     $('fixture').onchange=()=>this.readCoordinates();
     const axes=[...$('transform').querySelectorAll('input')];
     axes.forEach((el,i)=>{el.onchange=()=>{
-      const s=getScene(),key=getCue().background||s.background,id=$('fixture').value;
+      const s=getScene(),key=stage.roomKey(s,getCue()),id=$('fixture').value;
       if(!id||!Number.isFinite(el.valueAsNumber))return;
       s.layouts??={};s.layouts[key]??={};const offset=s.layouts[key][id]||[0,0,0];
       offset[i]=el.valueAsNumber;s.layouts[key][id]=offset;markChanged();paint(true);
@@ -156,10 +156,10 @@ class CueEditor {
     if($('text').value!==cueSource(c))$('text').value=cueSource(c);if($('speaker').value!==c.speaker)$('speaker').value=c.speaker;$('kind').value=c.kind;
     $('bg').value=c.background||'';$('prop').value=c.prop||'';$('heading').value=c.heading||'';
     this.routes(c);$('shot').value=c.shot||'';$('shot').disabled=!!s.fixed;$('prop').disabled=!!s.fixed;
-    const key=c.background||s.background;
-    const room=roomCache.get(key)||createRoom(key);
+    const key=stage.roomKey(s,c);
+    const room=roomCache.get(key)||createRoom(key,project.assets);
     const last=$('fixture').value;
-    const labels={doorframe:'门框',certificate:'证书',plant:'盆栽',rug:'地毯',lamp:'台灯',files:'桌上卷宗',desk:'桌子',door:'门',window:'窗',sofa:'沙发',seat:'座位',sideSeat:'侧座',rack:'行李架',kiosk:'报摊',basket:'蛋篮',pillar:'站台立柱',lamps:'灯具',platform:'站台'};
+    const labels={doorframe:'门框',certificate:'证书',plant:'盆栽',rug:'地毯',lamp:'台灯',files:'桌上卷宗',desk:'桌子',door:'门',window:'窗',sofa:'沙发',seat:'座位',sideSeat:'侧座',rack:'行李架',kiosk:'报摊',basket:'蛋篮',pillar:'站台立柱',lamps:'灯具',platform:'站台',heatLamp:'保温灯',supplyCabinet:'护理柜',panelling:'墙裙',poster:'海报',chair:'办公椅',hills:'远山',clock:'站钟',trolley:'行李车',streetLamp:'街灯',gableEast:'街东侧房屋',gableWest:'街西侧房屋',roof:'顶棚',arcade:'拱廊',outerWall:'车站侧墙',trackbed:'道床',nine:'九号站牌',ten:'十号站牌',engine:'蒸汽机车',platformSign:'特快站牌',luggage:'行李箱',passage:'后廊',ladder:'取盒梯',wandCase:'展示杖盒',street:'石板街',gableLeft:'左侧街屋',gableFar:'巷内街屋',gableRear:'街尾屋顶',shopFront:'魔杖店门面',prints:'旧报纸',signboard:'报摊招牌'};
     const names=room?Object.keys(room.objects).filter(k=>!['walls','floor','ceiling'].includes(k)):[];
     if(room&&c.prop)names.push(c.prop);
     $('fixture').replaceChildren(...names.map(id=>option(id,labels[id]||project.assets[id]?.label||(id.startsWith('shelf')?'书架 '+id.slice(5):id))));
@@ -193,7 +193,7 @@ class CueEditor {
     $('add-route').disabled=c.choices.length>=3;
   }
   readCoordinates(){
-    const s=getScene(),key=getCue().background||s.background,id=$('fixture').value;
+    const s=getScene(),key=stage.roomKey(s,getCue()),id=$('fixture').value;
     const v=s.layouts?.[key]?.[id]||[0,0,0];[...$('transform').querySelectorAll('input')].forEach((el,i)=>{el.value=v[i];el.disabled=!id;});
   }
   assets(){return stage.visibleAssets(getScene(),getCue()).filter(id=>inspectionView()==='cue'||project.assets[id].role!=='actor');}

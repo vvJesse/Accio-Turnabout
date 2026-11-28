@@ -54,6 +54,7 @@
 !/场景播放器/stage.js
 !/场景播放器/style.css
 !/场景播放器/sets.js
+!/场景播放器/room-details.js
 !/场景播放器/sound.js
 !/场景播放器/scene_export.py
 !/场景播放器/render.cjs

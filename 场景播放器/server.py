@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 UI = Path(__file__).resolve().parent
-PUBLIC = {'index.html', 'style.css', 'stage.js', 'app.js', 'editor.js', 'sets.js', 'sound.js', 'script.js'}
+PUBLIC = {'index.html', 'style.css', 'stage.js', 'app.js', 'editor.js', 'sets.js', 'room-details.js', 'sound.js', 'script.js'}
 LIMIT = 8 * 1024 * 1024
 
 def write_atomic(path, data):

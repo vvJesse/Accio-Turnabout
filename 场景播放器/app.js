@@ -159,12 +159,13 @@ function paint(instant=false){
     :Math.max(duration(c,fullText)*1000,(letters.at(-1)?.at||0)+(letters.length?550:0));
   remaining=pageMillis;
   $('decision').hidden=true;$('linebox').hidden=true;$('readout').hidden=true;$('words').textContent='';
-  const key=c.background||s.background;
+  const key=stage.roomKey(s,c);
   $('inspection').hidden=mode!=='edit'||!project.assets[key]||!!project.assets[key].file;
   const view=inspectionView();
-  artWork=(c.kind==='animation'?stage.loadAnimation(c.clip):stage.draw(s,c,view,pageMillis)).then(film=>{
+  const playClip=c.kind==='animation'&&view==='cue';
+  artWork=(playClip?stage.loadAnimation(c.clip,s):stage.draw(s,c,view,pageMillis)).then(film=>{
     if(ticket!==renderToken)return;
-    if(c.kind==='animation'){
+    if(playClip){
       animation=film;pageMillis=remaining=film.duration*1000;
       putText($('subtitle'),inlineText(cueSource(c)));
       revealAt(mode==='edit'?(film.clip.caption?.[0]||0)*1000:0);

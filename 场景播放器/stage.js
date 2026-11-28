@@ -54,9 +54,18 @@ class PaperStage {
     const variant=this.assets[cue.portraitKey];
     return variant?.role==='actor'&&variant.variantOf===(actor.variantOf||base)?cue.portraitKey:base;
   }
+  roomKey(scene,cue) {
+    if(cue.kind==='animation'){
+      const frames=this.assets[cue.clip]?.frames||[];
+      const rooms=new Set(frames.map(f=>f.background).filter(Boolean));
+      if(rooms.size===1)return [...rooms][0];
+    }
+    const key=cue.background||scene.background;
+    return key==='station'&&cue.shot==='arrival'&&this.assets.platform?'platform':key;
+  }
   visibleAssets(scene,cue) {
     const prop=(!scene.fixed||cue.kind==='record')&&this.assets[cue.prop]?.role==='prop'?cue.prop:'';
-    return [...new Set([cue.background||scene.background,this.portrait(scene,cue),prop,
+    return [...new Set([this.roomKey(scene,cue),this.portrait(scene,cue),prop,
       this.setting(scene,cue,'evidence'),cue.clip].filter(Boolean))];
   }
   evidence(key,img){
@@ -72,10 +81,30 @@ class PaperStage {
     }
     g.restore();
   }
-  async loadAnimation(key){
+  async loadAnimation(key,scene={}){
     const clip=this.assets[key];
     if(!clip?.frames?.length)throw Error('请选择动画素材');
-    const pictures=await Promise.all(clip.frames.map(f=>this.image(f.image)));
+    const pictures=await Promise.all(clip.frames.map(async f=>{
+      if(!f.background)return this.image(f.image);
+      const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;
+      const g=canvas.getContext('2d');
+      const set=renderRoom(g,f.background,scene,{shot:f.shot,prop:f.prop},0,this.assets);
+      if(!set)return this.image(f.image);
+      const subject=await this.image(f.prop);
+      if(subject){
+        const foot=set.project(set.anchor),head=set.project([set.anchor[0],set.anchor[1]+.49,set.anchor[2]]);
+        if(foot&&head){
+          const [x,y,w,h]=this.assets[f.prop].clipBounds||[0,0,subject.width,subject.height];
+          const height=foot[1]-head[1],width=height*w/h;
+          g.save();g.translate(foot[0],foot[1]);g.scale(width*.45,height*.09);
+          const shade=g.createRadialGradient(0,0,0,0,0,1);
+          shade.addColorStop(0,'rgba(68,47,28,.48)');shade.addColorStop(1,'rgba(68,47,28,0)');
+          g.fillStyle=shade;g.fillRect(-1,-1,2,2);g.restore();
+          g.drawImage(subject,x,y,w,h,foot[0]-width/2,foot[1]-height,width,height);
+        }
+      }
+      return canvas;
+    }));
     return {clip,pictures,duration:clip.frames.reduce((sum,f)=>sum+f.duration,0)};
   }
   animationFrame(animation,seconds){
@@ -136,9 +165,10 @@ class PaperStage {
     const shown=inspect?'':this.setting(scene,cue,'evidence');
     const swing=!inspect&&cue.kind==='action'&&(cue.doorOpen||cue.sfx==='door')&&(cue.background||scene.background)==='office';
     const before=index>0&&swing?this.portrait(scene,scene.cues[index-1]):scene.onStage;
-    if(scene.fixed)cue={...cue,prop:'',shot:'',effect:'',look:''};
+    const key=this.roomKey(scene,cue);
+    if(scene.fixed)cue={...cue,prop:'',shot:cue.kind==='action'&&cue.shot==='window'?'window':'',effect:'',look:''};
     if(inspect)cue={...cue,kind:'action',shot:view,effect:'',survey:true};
-    const stamp=++this.ticket, key=cue.background||scene.background;
+    const stamp=++this.ticket;
     const portrait=this.useDraft && this.assets[actorKey]?.preview || actorKey;
     const prop=this.assets[cue.prop]?.role==='prop' ? cue.prop : '';
     const g=this.g;
@@ -147,20 +177,10 @@ class PaperStage {
     if(stamp!==this.ticket)return;
     const drawFrame=(open,figure)=>{
       g.clearRect(0,0,1280,720);
-      this.roomView=renderRoom(g,key,scene,cue,open);
+      this.roomView=renderRoom(g,key,scene,cue,open,this.assets);
       if(!this.roomView && background)this.background(background,key);
       if(cue.look==='dusk'){g.fillStyle='#4e405143';g.fillRect(0,0,1280,720);}
       if(cue.look==='memory'){g.fillStyle='#d2bc8a60';g.fillRect(0,0,1280,720);}
-      if(cue.shot==='arrival'){
-        g.save();g.translate(330,140);
-        this.block(8,164,470,130,'#722e28');this.oval(472,228,61,72,'#602e28');
-        this.oval(489,219,44,53,'#303b3a');this.oval(489,219,24,28,'#48504a');
-        this.block(437,136,33,47,'#303b37');this.block(430,130,48,10,'#283531');
-        this.polygon([[-140,154],[-113,112],[23,106],[31,260],[-135,270]],'#873b32');this.block(-96,130,70,60,'#a7bcc0');
-        for(const x of [-82,27,113,199,285,371]){this.oval(x,291,34,35,'#302f2c');this.oval(x,291,24,25,'#8e6452');}
-        g.restore();
-      }
-
       if(figure)this.actor(figure);
       if(prop&&!this.roomView?.hasProp){
         g.save();
