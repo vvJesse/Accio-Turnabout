@@ -15,9 +15,16 @@ function wav(frames) {
   bytes.writeUInt32LE(rate,24);bytes.writeUInt32LE(rate*2,28);bytes.writeUInt16LE(2,32);
   bytes.writeUInt16LE(16,34);bytes.write('data',36);bytes.writeUInt32LE(total*2,40);
   let offset=0;
+  const clips=new Map();
   for(const f of frames){
-    const clip=soundClip(f.sfx,rate);
-    for(let n=0;n<clip.length&&offset+n<total;n++)bytes.writeInt16LE(Math.round(clip[n]*30000),44+2*(offset+n));
+    for(const event of f.sounds){
+      if(!clips.has(event.kind))clips.set(event.kind,soundClip(event.kind,rate));
+      const clip=clips.get(event.kind),start=offset+Math.round(event.at*rate/1000);
+      for(let n=0;n<clip.length&&start+n<total;n++){
+        const index=44+2*(start+n),sample=bytes.readInt16LE(index)+Math.round(clip[n]*30000);
+        bytes.writeInt16LE(Math.max(-32768,Math.min(32767,sample)),index);
+      }
+    }
     offset+=f.count*samplesPerFrame;
   }
   return bytes;
@@ -43,16 +50,30 @@ async function render(args) {
       (s.id===scene||s.chapter===Number(chapter))?s.cues.map((c,ci)=>({si,ci,id:c.id,choice:c.kind==='choice'})):[]),args);
     if(!selected.length||args.until&&!selected.some(c=>c.id===args.until))throw Error('未找到指定的场次、章节或终点');
     const frames=[];
+    const capture=await page.context().newCDPSession(page);
     for(const cue of selected){
       let pagesInCue=1;
       for(let part=0;part<pagesInCue;part++){
         const data=await page.evaluate(async({si,ci,part})=>{
           if(!part)position(si,ci,true);else{pageIndex=part;paint(true);}
-          await artWork;return {pages:pages.length,seconds:duration(getCue(),fullText),sfx:part?'':getCue().sfx};
+          await artWork;
+          const total=Math.max(1,Math.round(pageMillis/40));
+          const events=part||!getCue().sfx?[]:[{at:0,kind:getCue().sfx}];
+          for(const l of letters)if(l.sound)events.push({at:l.at,kind:l.sound});
+          // One still per distinct on-screen string, kept for its exact number of frames.
+          const starts=[...new Set([0,...letters.map(l=>Math.ceil(l.at/40))])].filter(n=>n<total);
+          return {pages:pages.length,total,starts,events};
         },{...cue,part});
         pagesInCue=data.pages;
-        const name='shot-'+frames.length+'.jpg';await page.screenshot({path:path.join(tmp,name),type:'jpeg',quality:91});
-        frames.push({name,count:Math.max(1,Math.round(data.seconds*25)),sfx:data.sfx});
+        for(const [i,start] of data.starts.entries()){
+          const end=data.starts[i+1]??data.total;
+          await page.evaluate(ms=>revealAt(ms),start*40);
+          const name='shot-'+frames.length+'.jpg';
+          const {data:jpeg}=await capture.send('Page.captureScreenshot',{format:'jpeg',quality:91,fromSurface:true,optimizeForSpeed:true});
+          fs.writeFileSync(path.join(tmp,name),Buffer.from(jpeg,'base64'));
+          const sounds=data.events.filter(e=>e.at>=start*40&&e.at<end*40).map(e=>({kind:e.kind,at:e.at-start*40}));
+          frames.push({name,count:end-start,sounds});
+        }
       }
       if(cue.choice||cue.id===args.until)break;
     }

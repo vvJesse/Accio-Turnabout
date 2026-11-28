@@ -20,3 +20,5 @@ main{max-width:1500px;margin:auto;padding:clamp(14px,2.2vw,32px) clamp(14px,3.8v
 #decision{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:1em;background:#142f30c9;color:#fff5de;padding:4%;font-size:clamp(13px,2.4cqw,32px)}#answers{display:flex;flex-direction:column;gap:.4em}#answers button{background:#f4e4c1;color:#243a35}#desk #routes{padding:0 0 10px}#route-list>div{display:flex;gap:5px;margin:5px 0}#route-list input,#route-list select{min-width:0}
 
 #inspection{display:flex;align-items:center;gap:.7em;margin-top:10px;font-size:14px}#inspection select{padding:4px 8px;background:var(--card);border:1px solid var(--line);border-radius:4px}
+
+#start-play{position:absolute;z-index:8;left:50%;top:48%;transform:translate(-50%,-50%);background:#183c37;color:#fff2d3;border:1px solid #d4b986;padding:.65em 1.3em}#readout[data-style=phone] article{width:min(83%,860px)}#readout[data-style=phone] #read-text{line-height:1.4}

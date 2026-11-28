@@ -29,6 +29,7 @@ function download(){
 }
 function cut(cue){
   if(cue.kind==='action')return [''];
+  if(cue.kind==='record'&&cue.prop==='phone')return [cue.text.replace(/\n{2,}/g,'\n')];
   const inner=cue.kind==='thought'?cue.text.replace(/^\s*[（(]|[）)]\s*$/gu,''):cue.text;
   const limit=cue.kind==='record'?82:56, pages=[];let chars=Array.from(inner);
   while(chars.length>limit){
@@ -41,17 +42,23 @@ function cut(cue){
 function duration(cue,text){
   if(cue.hold)return cue.hold;
   if(cue.kind==='action')return 1.6;
+  if(cue.kind==='record'&&cue.prop==='phone')return Math.min(4.2,Math.max(1.8,.85+Array.from(text).length/16));
   return Math.max(1.75,1.25+Array.from(text).length/(cue.kind==='record'?6.8:7.4));
 }
 async function enableSound(){
-  if(audio && !sound)return;
-  try{audio=audio||new AudioContext();await audio.resume();sound=true;updateSound();}catch{}
+  if(mutedByUser)return;
+  try{audio=audio||new AudioContext();await audio.resume();sound=audio.state==='running';updateSound();}catch{}
 }
+let mutedByUser=false;
+const buffers=new Map();
 function updateSound(){$('sound').textContent=sound?'声音 开':'声音 关';$('sound').setAttribute('aria-pressed',sound);}
 function playSound(kind){
   if(!kind||!sound||audio?.state!=='running')return;
-  const data=soundClip(kind);if(!data.length)return;
-  const buffer=audio.createBuffer(1,data.length,24000);buffer.getChannelData(0).set(data);
+  if(!buffers.has(kind)){
+    const data=soundClip(kind);if(!data.length)return;
+    const buffer=audio.createBuffer(1,data.length,24000);buffer.getChannelData(0).set(data);buffers.set(kind,buffer);
+  }
+  const buffer=buffers.get(kind);
   const player=audio.createBufferSource();player.buffer=buffer;player.connect(audio.destination);player.start();
 }
 function selectMenus(){
@@ -61,16 +68,37 @@ function selectMenus(){
 function inspectionView(){
   return mode==='edit'&&!$('inspection').hidden?$('inspection-view').value:'cue';
 }
-let renderToken=0,remaining=0,deadline=0,ready=false;
+let renderToken=0, remaining=0, deadline=0, ready=false, animationFrame=0;
+let letters=[], visibleCount=0, pageMillis=0;
+function showLetters(count){
+  if(count===visibleCount)return;
+  visibleCount=count;$('words').textContent=letters.slice(0,count).map(l=>l.char).join('');
+}
+function revealAt(elapsed,audible=false){
+  let count=0;while(count<letters.length&&letters[count].at<=elapsed)count++;
+  if(audible&&count>visibleCount){
+    const beat=letters.slice(visibleCount,count).find(l=>l.sound);
+    if(beat)playSound(beat.sound);
+  }
+  showLetters(count);
+}
 function schedule(){
-  clearTimeout(autoTimer);if(!auto||!ready||mode!=='play'||finished||getCue().kind==='choice')return;
-  deadline=performance.now()+remaining;autoTimer=setTimeout(next,remaining);
+  clearTimeout(autoTimer);cancelAnimationFrame(animationFrame);
+  if(!auto||!ready||mode!=='play'||finished||getCue().kind==='choice')return;
+  deadline=performance.now()+remaining;
+  function tick(){
+    revealAt(pageMillis-Math.max(0,deadline-performance.now()),true);
+    if(visibleCount<letters.length)animationFrame=requestAnimationFrame(tick);
+  }
+  if(letters.length)tick();
+  autoTimer=setTimeout(next,remaining);
 }
 function paint(instant=false){
   const ticket=++renderToken,s=getScene(),c=getCue();
-  clearTimeout(autoTimer);ready=false;deadline=0;$('ending').hidden=!finished;$('place').textContent=s.place;
+  clearTimeout(autoTimer);cancelAnimationFrame(animationFrame);ready=false;deadline=0;$('ending').hidden=!finished;$('place').textContent=s.place;
   pages=cut(c);pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];
-  remaining=duration(c,fullText)*1000;
+  letters=dialogueTrack(c,fullText);visibleCount=-1;
+  pageMillis=Math.max(duration(c,fullText)*1000,(letters.at(-1)?.at||0)+(letters.length?550:0));remaining=pageMillis;
   $('decision').hidden=true;$('linebox').hidden=true;$('readout').hidden=true;$('words').textContent='';
   const key=c.background||s.background;
   $('inspection').hidden=mode!=='edit'||!project.assets[key]||!!project.assets[key].file;
@@ -80,7 +108,7 @@ function paint(instant=false){
     if(view!=='cue'){ready=true;return;}
     if(c.kind==='speech'||c.kind==='thought'){
       $('linebox').dataset.kind=c.kind;$('linebox').hidden=false;
-      $('nameplate').textContent=c.speaker;$('words').textContent=fullText;
+      $('nameplate').textContent=c.speaker;showLetters(mode==='edit'?letters.length:0);
     }else if(c.kind==='choice'){
       $('decision').hidden=false;$('question').textContent=c.text;$('answers').replaceChildren();
       for(const answer of c.choices||[]){
@@ -109,10 +137,11 @@ function position(si,ci=0,instant=false){
   sceneIndex=si;cueIndex=ci;pageIndex=0;finished=false;
   selectMenus();paint(instant);if(mode==='edit')editor.refresh();
 }
-function setMode(value){
+function setMode(value,playing=value==='play'){
+  $('start-play').hidden=true;
   mode=value;document.body.classList.toggle('edit',mode==='edit');$('desk').hidden=mode!=='edit';
   $('view-play').classList.toggle('active',mode==='play');$('view-edit').classList.toggle('active',mode==='edit');
-  editor.picking=false;editor.pinUI();setAuto(mode==='play');if(mode==='edit')editor.refresh();
+  editor.picking=false;editor.pinUI();setAuto(playing);if(mode==='edit')editor.refresh();
 }
 function next(){
   if(finished)return;
@@ -137,6 +166,9 @@ async function exportScene(format){
     const link=document.createElement('a');link.href=url;link.download=getScene().title+'.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){status(e.message,true);}
 }
+async function playFrom(si,ci){
+  await enableSound();setMode('play',false);position(si,ci);setAuto(true);
+}
 async function start(){
   const response=await fetch('/api/project');if(!response.ok)throw Error('无法读取本地试演工程');
   const data=await response.json();project=data.project;state=data.state;token=data.token;
@@ -145,11 +177,16 @@ async function start(){
   $('chapter').replaceChildren(...project.chapters.map((n,i)=>option(i+1,'第'+(i+1)+'章　'+n)));
   $('chapter').onchange=()=>position(state.scenes.findIndex(s=>s.chapter===+$('chapter').value));
   $('scene').onchange=()=>position(state.scenes.findIndex(s=>s.id===$('scene').value));
-  $('demo').onclick=()=>{enableSound();setMode('play');position(state.scenes.findIndex(s=>s.id===project.sample));};
-  $('view-play').onclick=()=>{enableSound();setMode('play');paint();};$('view-edit').onclick=()=>{setMode('edit');paint(true);};
+  $('demo').onclick=()=>playFrom(state.scenes.findIndex(s=>s.id===project.sample),0);
+  $('view-play').onclick=()=>playFrom(sceneIndex,cueIndex);$('view-edit').onclick=()=>{setMode('edit');paint(true);};
   $('forward').onclick=next;$('back').onclick=previous;
-  $('auto').onclick=()=>{if(finished){position(0);setAuto(true);}else setAuto(!auto);};
-  $('sound').onclick=async()=>{if(sound)sound=false;else{audio=audio||new AudioContext();await audio.resume();sound=true;}updateSound();};
+  $('start-play').onclick=()=>playFrom(sceneIndex,cueIndex);
+  $('auto').onclick=async()=>{
+    if(!$('start-play').hidden)return playFrom(sceneIndex,cueIndex);
+    if(!auto)await enableSound();
+    if(finished){position(0);setAuto(true);}else setAuto(!auto);
+  };
+  $('sound').onclick=async()=>{mutedByUser=sound;if(sound)sound=false;else await enableSound();updateSound();};
   $('backup').onclick=download;$('retry').onclick=persist;
   for(const format of ['md','docx'])$(format).onclick=()=>exportScene(format);
   document.addEventListener('keydown',e=>{
@@ -165,7 +202,9 @@ async function start(){
   const si=Math.max(0,state.scenes.findIndex(s=>s.id===startId));
   const ci=Math.max(0,state.scenes[si].cues.findIndex(c=>c.id===params.get('cue')));
   if(['front','side','overhead'].includes(params.get('inspect')))$('inspection-view').value=params.get('inspect');
-  setMode(params.get('mode')==='play'?'play':'edit');position(si,ci);
+  const playback=params.get('mode')==='play';
+  setMode(playback?'play':'edit',false);position(si,ci);
+  $('start-play').hidden=!playback;
   if(params.has('inspect')&&mode==='edit')editor.selectTab('notes');
   status(state.revision?'已保存到本机':'本地底稿');
 }

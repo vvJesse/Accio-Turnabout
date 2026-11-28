@@ -88,9 +88,9 @@ class PaperStage {
     const portrait=this.useDraft && this.assets[actorKey]?.preview || actorKey;
     const prop=this.assets[cue.prop]?.role==='prop' ? cue.prop : '';
     const g=this.g;
-    g.clearRect(0,0,1280,720);
     const [background,actor,object]=await Promise.all([key,portrait,prop].map(k=>this.image(k)));
     if(stamp!==this.ticket)return;
+    g.clearRect(0,0,1280,720);
     const open=scene.cues.slice(0,index+1).some(c=>c.doorOpen);
     this.roomView=renderRoom(g,key,scene,cue,open);
     if(!this.roomView && background)this.background(background,key);
