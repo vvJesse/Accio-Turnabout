@@ -57,8 +57,8 @@ const cut=cue=>textPages(cue).map(plainPage);
 function duration(cue,text){
   if(Number.isFinite(cue.hold))return Math.max(0,cue.hold);
   if(cue.kind==='action')return 1.6;
-  if(cue.kind==='record'&&cue.prop==='phone')return Math.min(4.2,Math.max(1.8,.85+Array.from(text).length/16));
-  return Math.max(1.75,1.25+Array.from(text).length/(cue.kind==='record'?6.8:7.4));
+  if(cue.kind==='record')return 1.2+Array.from(text).length/(state.charsPerSecond??defaultTextRate);
+  return Math.max(1.75,1.25+Array.from(text).length/7.4);
 }
 async function enableSound(){
   if(mutedByUser)return;
@@ -153,10 +153,10 @@ function paint(instant=false){
   animation=null;doorMotion=null;animationAt=-1;$('subtitle').hidden=true;
   $('frame').classList.toggle('film',c.kind==='animation');
   const styledPages=textPages(c);pages=styledPages.map(plainPage);pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];pageGlyphs=styledPages[pageIndex];
-  letters=dialogueTrack(c,fullText);visibleCount=-1;
+  letters=dialogueTrack(c,fullText,state.charsPerSecond);visibleCount=-1;
   const wait=textWait(s,c);
-  pageMillis=letters.length && Number.isFinite(wait) ? letters.at(-1).at+Math.max(0,wait)*1000
-    :Math.max(duration(c,fullText)*1000,(letters.at(-1)?.at||0)+(letters.length?550:0));
+  pageMillis=letters.length ? letters.at(-1).at+1000*Math.max(0,wait??1.2) : duration(c,fullText)*1000;
+  if(letters.length&&wait==null&&Number.isFinite(c.hold))pageMillis=Math.max(pageMillis,c.hold*1000);
   remaining=pageMillis;
   $('decision').hidden=true;$('linebox').hidden=true;$('readout').hidden=true;$('words').textContent='';
   const key=stage.roomKey(s,c);
@@ -265,6 +265,18 @@ async function start(){
   const response=await fetch('/api/project');if(!response.ok)throw Error('无法读取本地试演工程');
   const data=await response.json();project=data.project;state=data.state;token=data.token;
   stage=new PaperStage($('set'),project.assets);editor=new CueEditor();
+  const rate=$('text-rate');
+  rate.value=state.charsPerSecond??defaultTextRate;
+  rate.onchange=()=>{
+    if(!rate.value||!rate.validity.valid){
+      rate.value=state.charsPerSecond??defaultTextRate;
+      status('请输入 1 到 40 之间的每秒字数，可保留一位小数。',true);return;
+    }
+    if(rate.valueAsNumber===(state.charsPerSecond??defaultTextRate))return;
+    state.charsPerSecond=rate.valueAsNumber;markChanged();
+    if(['speech','thought','title','record'].includes(getCue().kind))paint(true);
+  };
+  rate.onkeydown=e=>{if(e.key==='Enter')rate.blur();};
   $('title').textContent=project.title;$('english').textContent=project.english||'';document.title=project.title+' · 场景工作台';
   $('chapter').replaceChildren(...project.chapters.map((n,i)=>option(i+1,'第'+(i+1)+'章　'+n)));
   $('chapter').onchange=()=>position(state.scenes.findIndex(s=>s.chapter===+$('chapter').value));

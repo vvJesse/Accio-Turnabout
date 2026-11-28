@@ -37,6 +37,10 @@ def write_atomic(path, data):
         temp.unlink(missing_ok=True)
 
 def validate(project, state):
+    if 'charsPerSecond' in state:
+        rate=state['charsPerSecond']
+        if type(rate) not in (int,float) or not 1 <= rate <= 40:
+            raise ValueError('每秒字数须在 1 到 40 之间')
     scenes = state['scenes']
     if not isinstance(scenes, list) or [s['id'] for s in scenes] != [s['id'] for s in project['scenes']]:
         raise ValueError('场次与底稿不匹配')
@@ -149,6 +153,8 @@ class Workshop:
                 return None
             validate(self.project,new)
             updated = dict(revision=self.state['revision']+1,scenes=new['scenes'],notes=new['notes'])
+            if 'charsPerSecond' in new or 'charsPerSecond' in self.state:
+                updated['charsPerSecond']=new.get('charsPerSecond',self.state.get('charsPerSecond'))
             data = json.dumps(updated,ensure_ascii=False,indent=2).encode()
             if self.state_path.exists():
                 write_atomic(self.backup,self.state_path.read_bytes())

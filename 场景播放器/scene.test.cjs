@@ -35,6 +35,36 @@ test('inserting a POV turn keeps the partner and exhibit until an explicit chang
   assert.equal(stage.portrait(scene,scene.cues.at(-1)),'');
 });
 
+test('legacy dialogue keeps the partner available for a variant on a POV or action cue',()=>{
+  const {scene,stage}=fixture();
+  delete scene.fixed;delete scene.onStage;delete scene.cues[0].onStage;
+  stage.assets.smile={role:'actor',variantOf:'actor'};
+  assert.equal(stage.portrait(scene,scene.cues[0]),'');
+  assert.equal(stage.portrait(scene,scene.cues[1]),'actor');
+  scene.cues[2].portraitKey='smile';
+  assert.equal(stage.portrait(scene,scene.cues[2]),'smile');
+  assert.equal(stage.portrait(scene,scene.cues[3]),'actor');
+  scene.cues[3].background='another-room';
+  assert.equal(stage.portrait(scene,scene.cues[3]),'');
+  scene.cues[1].onStage='';
+  assert.equal(stage.portrait(scene,scene.cues[2]),'');
+});
+
+test('adjustable reveal timing preserves punctuation pauses at fractional rates',()=>{
+  const context=vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'sound.js'),'utf8'),context);
+  for(const kind of ['speech','thought','title']){
+    const track=speed=>context.dialogueTrack({kind},'AB，CD',speed);
+    assert.deepEqual(track(),track(5));
+    for(const speed of [4,5,7.5]){
+      const letters=track(speed);
+      assert.ok(Math.abs(letters[1].at-letters[0].at-1000/speed)<1e-8);
+      assert.ok(letters[3].at-letters[2].at>1000/speed);
+      assert.equal(letters[2].sound,'');
+    }
+  }
+});
+
 test('Markdown reordering preserves stable identities, staging and separate comments',()=>{
   const {scene,md,read}=fixture();
   const chunks=md(scene).split(/^## /m);

@@ -44,11 +44,22 @@ class PaperStage {
     }
     return value??fallback;
   }
+  partner(scene,cue) {
+    const explicit=this.setting(scene,cue,'onStage',null);
+    if(explicit!==null||scene.fixed)return explicit||'';
+    // Older scenes only identify the partner by their first spoken line.
+    let actor='',location;
+    for(const row of scene.cues){
+      const room=this.roomKey(scene,row);
+      if(room!==location){actor='';location=room;}
+      if(row.kind==='speech'&&row.speaker!==scene.pov)actor=this.actorKey(row.speaker)||actor;
+      if(row.id===cue.id)break;
+    }
+    return actor;
+  }
   portrait(scene,cue) {
     if(cue.kind==='animation'||cue.portraitKey==='none')return '';
-    const current=this.setting(scene,cue,'onStage',null);
-    const base=scene.fixed||current!==null ? current :
-      (cue.kind==='speech' && cue.speaker!==scene.pov ? this.actorKey(cue.speaker) : '');
+    const base=this.partner(scene,cue);
     const actor=this.assets[base];
     if(!actor || actor.role!=='actor'||this.assets[actor.variantOf||base]?.label===scene.pov)return '';
     const variant=this.assets[cue.portraitKey];
@@ -91,7 +102,7 @@ class PaperStage {
       const set=renderRoom(g,f.background,scene,{shot:f.shot,prop:f.prop},0,this.assets);
       if(!set)return this.image(f.image);
       const subject=await this.image(f.prop);
-      if(subject){
+      if(subject&&set.anchor){
         const foot=set.project(set.anchor),head=set.project([set.anchor[0],set.anchor[1]+.49,set.anchor[2]]);
         if(foot&&head){
           const [x,y,w,h]=this.assets[f.prop].clipBounds||[0,0,subject.width,subject.height];
@@ -167,6 +178,9 @@ class PaperStage {
     const before=index>0&&swing?this.portrait(scene,scene.cues[index-1]):scene.onStage;
     const key=this.roomKey(scene,cue);
     if(scene.fixed)cue={...cue,prop:'',shot:cue.kind==='action'&&cue.shot==='window'?'window':'',effect:'',look:''};
+    if(shown&&shown===cue.prop&&cue.kind!=='record'){
+      cue={...cue,prop:'',shot:cue.shot==='object'?'':cue.shot};
+    }
     if(inspect)cue={...cue,kind:'action',shot:view,effect:'',survey:true};
     const stamp=++this.ticket;
     const portrait=this.useDraft && this.assets[actorKey]?.preview || actorKey;
@@ -182,13 +196,14 @@ class PaperStage {
       if(cue.look==='dusk'){g.fillStyle='#4e405143';g.fillRect(0,0,1280,720);}
       if(cue.look==='memory'){g.fillStyle='#d2bc8a60';g.fillRect(0,0,1280,720);}
       if(figure)this.actor(figure);
-      if(prop&&!this.roomView?.hasProp){
+      const set=this.roomView;
+      if(prop&&!set?.hasProp&&(!set||set.anchor)){
         g.save();
-        if(this.roomView){
-          const anchor=this.roomView.project(this.roomView.anchor);
-          if(anchor){
-            const scale=Math.min(1.55,Math.max(.35,this.roomView.lens/(anchor[2]*340)));
-            g.translate(anchor[0],anchor[1]);g.scale(scale,scale);g.translate(-640,-412);
+        if(set){
+          const foot=set.project(set.anchor);
+          if(foot){
+            const scale=Math.min(1.55,Math.max(.35,set.lens/(foot[2]*340)));
+            g.translate(foot[0],foot[1]);g.scale(scale,scale);g.translate(-640,-412);
           }
         }
         this.prop(prop,object,key,cue);g.restore();
@@ -198,6 +213,7 @@ class PaperStage {
 
 
       const grad=g.createLinearGradient(0,434,0,720);grad.addColorStop(0,'#11242800');grad.addColorStop(1,'#1124285c');g.fillStyle=grad;g.fillRect(0,434,1280,286);
+      if(!inspect&&prop&&set&&!set.anchor&&cue.kind!=='record'&&!shown)this.evidence(prop,object);
       if(shown)this.evidence(shown,card);
     };
     if(!swing){drawFrame(0,actor);return;}

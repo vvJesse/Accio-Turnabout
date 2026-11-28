@@ -40,3 +40,5 @@ main{max-width:1500px;margin:auto;padding:clamp(14px,2.2vw,32px) clamp(14px,3.8v
 .script-row{padding:10px 0;border-bottom:1px solid var(--line)}.script-row header,.script-row footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .script-row header span,.script-row footer button{font-size:12px}.script-row textarea{display:block;width:100%;margin:5px 0;padding:7px;box-sizing:border-box;resize:vertical}.script-row input{width:9em;padding:3px 6px}
 .script-row footer button{padding:2px 8px}.sheet-end{padding-top:8px}.sheet-end button{background:var(--dark);color:white}
+
+.transport{flex-wrap:wrap}.text-rate{display:inline-flex;align-items:center;gap:6px;font-size:13px;white-space:nowrap}.text-rate input{width:5em;padding:4px 6px;font:inherit;font-variant-numeric:tabular-nums}

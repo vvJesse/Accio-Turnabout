@@ -12,6 +12,7 @@ class CueEditor {
     $('tab-lines').onclick=()=>this.selectTab('lines');$('tab-notes').onclick=()=>this.selectTab('notes');
     $('cuelist').onchange=()=>position(sceneIndex,getScene().cues.findIndex(c=>c.id===$('cuelist').value),true);
     const write=(field,value)=>{const c=getCue();if(field==='text')writeCueText(c,value);else c[field]=value;pageIndex=0;finished=false;markChanged();paint(true);this.refresh();};
+    const preview=(field,value)=>{$('inspection-view').value='cue';write(field,value);};
     const actors=entries.filter(([,a])=>a.role==='actor'&&!a.variantOf);
     const actorOptions=()=>actors.map(([id,a])=>option(id,a.label));
     $('scene-actor').replaceChildren(option('','无人'),...actorOptions());
@@ -25,8 +26,8 @@ class CueEditor {
     $('scene-actor').onchange=()=>sceneWrite('onStage',$('scene-actor').value);
     $('fixed-stage').onchange=()=>sceneWrite('fixed',$('fixed-stage').checked);
     $('scene-wait').onchange=()=>{const w=$('scene-wait');if(w.validity.valid)sceneWrite('afterText',w.value===''?null:w.valueAsNumber);else this.refresh();};
-    $('presence').onchange=()=>{delete getCue().portraitKey;write('onStage',$('presence').value==='inherit'?null:$('presence').value);};
-    $('exhibit').onchange=()=>write('evidence',$('exhibit').value==='inherit'?null:$('exhibit').value);
+    $('presence').onchange=()=>{delete getCue().portraitKey;preview('onStage',$('presence').value==='inherit'?null:$('presence').value);};
+    $('exhibit').onchange=()=>preview('evidence',$('exhibit').value==='inherit'?null:$('exhibit').value);
     $('sfx').replaceChildren(...Object.entries({'':'无',door:'推门',paper:'翻纸',tap:'轻敲',whistle:'汽笛',chime:'铃声',message:'短信',breath:'呼吸'}).map(([k,v])=>option(k,v)));
     $('sfx').onchange=()=>write('sfx',$('sfx').value);
     $('picture-file').onchange=async()=>{
@@ -35,7 +36,7 @@ class CueEditor {
         const decoded=await createImageBitmap(file);decoded.close();
         const res=await fetch('/api/picture',{method:'POST',headers:{'X-Workshop':token,'X-Name':encodeURIComponent(file.name)},body:file});
         const data=await res.json();if(!res.ok)throw Error(data.error||'图片保存失败');
-        project.assets[data.id]=data.asset;write('evidence',data.id);
+        project.assets[data.id]=data.asset;preview('evidence',data.id);
       }catch(e){status(e.message,true);}finally{$('picture-file').value='';}
     };
     const tracks=entries.filter(([,a])=>a.role==='bgm');
@@ -55,7 +56,7 @@ class CueEditor {
     };
     $('text').oninput=()=>write('text',$('text').value);
     $('speaker').oninput=()=>write('speaker',$('speaker').value);
-    $('figure').onchange=()=>write('portraitKey',$('figure').value);
+    $('figure').onchange=()=>preview('portraitKey',$('figure').value);
     $('kind').onchange=()=>{
       const c=getCue(),kind=$('kind').value;
       if(kind==='animation'&&!c.clip){if(!$('clip').options.length){$('kind').value=c.kind;return;}c.clip=$('clip').options[0].value;}
@@ -127,7 +128,7 @@ class CueEditor {
     const before=s.cues[s.cues.indexOf(c)-1];
     const prior=key=>before?stage.setting(s,before,key):s[key]||'';
     const name=id=>project.assets[id]?.label||'无';
-    $('presence').options[0].textContent='沿用 · '+name(prior('onStage'));
+    $('presence').options[0].textContent='沿用 · '+name(before?stage.partner(s,before):s.onStage);
     $('exhibit').replaceChildren(option('inherit','沿用 · '+name(prior('evidence'))),option('','收起图片'),...Object.entries(project.assets).filter(([,a])=>a.role==='picture'||a.role==='prop'&&(a.file||a.exhibit)).map(([id,a])=>option(id,a.label)));
     $('exhibit').value=c.evidence??'inherit';
     const film=c.kind==='animation';

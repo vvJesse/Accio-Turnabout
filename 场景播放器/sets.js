@@ -307,13 +307,15 @@ function renderRoom(g,key,scene,cue,doorFraction=0,captions={}){
   if(shot==='pillar'){eye=[-1.4,1.6,2.9];aim=shifted('pillar',[.64,1.56,-1.90]);lens=cue.effect==='rush'?1520:910;}
   if(shot==='window'){eye=[.32,1.52,-.1];aim=shifted('window',[0,1.55,-2.55]);lens=820;}
   const desk=room.objects.desk, deskY=key==='office'?.96:key==='shop'?1.08:key==='train'?.75:.89;
-  const tableAnchor=desk?shifted('desk',[desk[0],deskY,desk[2]]):key==='news'?shifted('kiosk',[0,1.39,-1.66]):[0,1.0,-1.15];
+  const tableAnchor=desk?shifted('desk',[desk[0],deskY,desk[2]]):room.objects.kiosk?shifted('kiosk',[0,1.39,-1.66]):null;
   const resting=key==='nursery'&&cue.prop==='egg'?shifted('basket',[0,1.06,-.28]):tableAnchor;
-  const propAnchor=shifted(cue.prop,resting);
-  if(cue.effect==='drop')propAnchor[1]=.19;
-  const objectParts=physicalProp(cue.prop,propAnchor,cue);
-  if(shot==='object'||(cue.prop==='bills'&&!cue.survey)){eye=[propAnchor[0]+.22,propAnchor[1]+.78,propAnchor[2]+.80];aim=propAnchor;lens=790;}
-  if(key==='nursery'&&shot==='object'){eye=[propAnchor[0]+.41,propAnchor[1]+.74,propAnchor[2]+1.20];aim=[propAnchor[0],propAnchor[1]+.22,propAnchor[2]];lens=850;}
+  const propAnchor=resting&&shifted(cue.prop,resting);
+  if(propAnchor&&cue.effect==='drop')propAnchor[1]=.19;
+  const objectParts=propAnchor?physicalProp(cue.prop,propAnchor,cue):null;
+  if(propAnchor&&(shot==='object'||(cue.prop==='bills'&&!cue.survey))){
+    eye=[propAnchor[0]+.22,propAnchor[1]+.78,propAnchor[2]+.80];aim=propAnchor;lens=790;
+    if(key==='nursery'){eye=[propAnchor[0]+.41,propAnchor[1]+.74,propAnchor[2]+1.20];aim=[propAnchor[0],propAnchor[1]+.22,propAnchor[2]];lens=850;}
+  }
   if(shot==='side'){eye=[-3.4,1.9,3.65];aim=[0,1.45,-2.1];}
   if(shot==='overhead'){eye=[.15,7.5,1.5];aim=[0,0,-1];lens=670;}
   const front=normalized(minus(aim,eye)),right=normalized(cross(front,[0,1,0])),up=cross(right,front);
