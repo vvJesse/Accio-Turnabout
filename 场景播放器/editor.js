@@ -6,20 +6,38 @@ class CueEditor {
     const entries=Object.entries(project.assets);
     const opts=(filter,empty)=>[option('',empty),...entries.filter(([,a])=>filter(a)).map(([id,a])=>option(id,a.label))];
     $('bg').replaceChildren(...opts(a=>a.role==='background','沿用本幕背景'));
-    for(const id of ['actor1','actor2'])$(id).replaceChildren(...opts(a=>a.role==='actor','无人物'));
-    $('prop').replaceChildren(...opts(a=>a.role==='prop'||a.role==='actor','无道具'));
+    $('prop').replaceChildren(...opts(a=>a.role==='prop','无道具'));
     const speakers=new Set(state.scenes.flatMap(s=>s.cues.map(c=>c.speaker)).filter(Boolean));
     $('people').replaceChildren(...Array.from(speakers,n=>option(n,n)));
     $('tab-lines').onclick=()=>this.selectTab('lines');$('tab-notes').onclick=()=>this.selectTab('notes');
     $('cuelist').onchange=()=>position(sceneIndex,getScene().cues.findIndex(c=>c.id===$('cuelist').value),true);
-    const write=(field,value)=>{const c=getCue();c[field]=value;pageIndex=0;read=false;finished=false;markChanged();paint(true);this.list();};
+    const write=(field,value)=>{const c=getCue();c[field]=value;pageIndex=0;finished=false;markChanged();paint(true);this.refresh();};
     $('text').oninput=()=>write('text',$('text').value);
     $('speaker').oninput=()=>write('speaker',$('speaker').value);
-    $('kind').onchange=()=>write('kind',$('kind').value);
+    $('kind').onchange=()=>{
+      const c=getCue(),kind=$('kind').value;
+      if(kind==='choice'&&!c.choices){
+        const target=this.destinations(c)[0]?.id;
+        if(!target){$('kind').value=c.kind;return;}
+        c.choices=[{label:'选项一',target},{label:'选项二',target}];
+      }
+      write('kind',kind);
+    };
+    $('add-route').onclick=()=>{const c=getCue();if(c.choices.length<3)c.choices.push({label:'选项三',target:this.destinations(c)[0].id});markChanged();this.refresh();paint(true);};
     $('heading').oninput=()=>write('heading',$('heading').value);
     $('bg').onchange=()=>write('background',$('bg').value);
     $('prop').onchange=()=>write('prop',$('prop').value);
-    for(const id of ['actor1','actor2'])$(id).onchange=()=>write('cast',[...new Set([$('actor1').value,$('actor2').value].filter(Boolean))]);
+    const shots={'':'场景主机位',side:'侧面',overhead:'俯视',door:'门口',object:'物件特写',pillar:'站台立柱',window:'车窗',arrival:'列车进站',print:'报纸留影'};
+    $('shot').replaceChildren(...Object.entries(shots).map(([id,label])=>option(id,label)));
+    $('shot').onchange=()=>write('shot',$('shot').value);
+    $('fixture').onchange=()=>this.readCoordinates();
+    const axes=[...$('transform').querySelectorAll('input')];
+    axes.forEach((el,i)=>{el.onchange=()=>{
+      const s=getScene(),key=getCue().background||s.background,id=$('fixture').value;
+      if(!id||!Number.isFinite(el.valueAsNumber))return;
+      s.layouts??={};s.layouts[key]??={};const offset=s.layouts[key][id]||[0,0,0];
+      offset[i]=el.valueAsNumber;s.layouts[key][id]=offset;markChanged();paint(true);
+    };});
     $('insert').onclick=()=>this.insert(false);$('split').onclick=()=>this.insert(true);
     $('batch').onclick=()=>{$('batch-text').value='';$('batch-dialog').showModal();$('batch-text').focus();};
     $('batch-add').onclick=e=>{e.preventDefault();this.pasteTurns(false);};
@@ -28,9 +46,11 @@ class CueEditor {
     $('remove').onclick=()=>$('confirm-delete').showModal();
     $('confirm-delete').addEventListener('close',()=>{
       if($('confirm-delete').returnValue!=='yes'||getScene().cues.length<2)return;
+      const linked=state.scenes.some(s=>s.cues.some(c=>c.kind==='choice'&&c.choices.some(a=>a.target===getCue().id)));
+      if(linked){status('这个镜头有选项指向它。请先调整选项的跳转位置。',true);return;}
       getScene().cues.splice(cueIndex,1);markChanged();position(sceneIndex,Math.min(cueIndex,getScene().cues.length-1),true);
     });
-    $('watch').onclick=()=>{setMode('play');position(sceneIndex,cueIndex);$('frame').focus();};
+    $('watch').onclick=()=>{enableSound();setMode('play');position(sceneIndex,cueIndex);$('frame').focus();};
     $('target').onchange=()=>this.switchDraft();
     $('pick-pin').onclick=()=>{this.picking=!this.picking;this.pinUI();};
     $('clear-pin').onclick=()=>{this.pinDrafts.delete(this.draftKey);this.picking=false;this.pinUI();};
@@ -50,9 +70,18 @@ class CueEditor {
   }
   refresh(){
     const s=getScene(),c=getCue();this.list();
-    $('text').value=c.text;$('speaker').value=c.speaker;$('kind').value=c.kind;
+    if($('text').value!==c.text)$('text').value=c.text;$('speaker').value=c.speaker;$('kind').value=c.kind;
     $('bg').value=c.background||'';$('prop').value=c.prop||'';$('heading').value=c.heading||'';
-    const cast=c.cast||s.cast;$('actor1').value=cast[0]||'';$('actor2').value=cast[1]||'';
+    this.routes(c);$('shot').value=c.shot||'';
+    const key=c.background||s.background;
+    const room=roomCache.get(key)||createRoom(key);
+    const last=$('fixture').value;
+    const labels={doorframe:'门框',certificate:'证书',plant:'盆栽',rug:'地毯',lamp:'台灯',files:'桌上卷宗',desk:'桌子',door:'门',window:'窗',sofa:'沙发',seat:'座位',sideSeat:'侧座',rack:'行李架',kiosk:'报摊',basket:'蛋篮',pillar:'站台立柱',lamps:'灯具',platform:'站台'};
+    const names=room?Object.keys(room.objects).filter(k=>k!=='walls'&&k!=='floor'):[];
+    if(room&&c.prop)names.push(c.prop);
+    $('fixture').replaceChildren(...names.map(id=>option(id,labels[id]||project.assets[id]?.label||(id.startsWith('shelf')?'书架 '+id.slice(5):id))));
+    if(names.includes(last))$('fixture').value=last;
+    this.readCoordinates();
     $('up').disabled=cueIndex===0;$('down').disabled=cueIndex===s.cues.length-1;$('remove').disabled=s.cues.length===1;
     const previous=$('target').value;
     $('target').replaceChildren(option('scene','整幕 · '+s.title),option('cue','本句 · '+(c.speaker||kinds[c.kind])),
@@ -60,7 +89,31 @@ class CueEditor {
     if([...$('target').options].some(o=>o.value===previous))$('target').value=previous;
     this.switchDraft();this.selectTab(this.tab);
   }
-  assets(){const s=getScene(),c=getCue();return [...new Set([c.background||s.background,...(c.cast||s.cast),c.prop].filter(id=>id&&project.assets[id]))];}
+  destinations(cue){
+    const all=state.scenes.flatMap(s=>s.cues),i=all.findIndex(c=>c.id===cue.id);
+    return [...all.slice(i+1),...all.slice(0,i)];
+  }
+  routes(c){
+    $('routes').hidden=c.kind!=='choice';if(c.kind!=='choice')return;
+    const list=$('route-list');list.replaceChildren();const targets=this.destinations(c);
+    c.choices.forEach((answer,i)=>{
+      const row=document.createElement('div'),label=document.createElement('input'),select=document.createElement('select');
+      label.value=answer.label;label.setAttribute('aria-label','选项 '+(i+1));
+      label.oninput=()=>{answer.label=label.value;markChanged();paint(true);};
+      select.replaceChildren(...targets.map(t=>option(t.id,(t.speaker||kinds[t.kind])+'　'+t.text.slice(0,30))));
+      select.value=answer.target;select.setAttribute('aria-label','跳转镜头');
+      select.onchange=()=>{answer.target=select.value;markChanged();paint(true);};
+      row.append(label,select);
+      if(c.choices.length>2){const del=document.createElement('button');del.textContent='移除';del.onclick=()=>{c.choices.splice(i,1);markChanged();this.refresh();paint(true);};row.append(del);}
+      list.append(row);
+    });
+    $('add-route').disabled=c.choices.length>=3;
+  }
+  readCoordinates(){
+    const s=getScene(),key=getCue().background||s.background,id=$('fixture').value;
+    const v=s.layouts?.[key]?.[id]||[0,0,0];[...$('transform').querySelectorAll('input')].forEach((el,i)=>{el.value=v[i];el.disabled=!id;});
+  }
+  assets(){return stage.visibleAssets(getScene(),getCue());}
   insert(split){
     const c=getCue();let add;
     if(split){
@@ -69,7 +122,7 @@ class CueEditor {
       add={...structuredClone(c),id:crypto.randomUUID(),text:c.text.slice(at)};c.text=c.text.slice(0,at);
     }else{
       add={id:crypto.randomUUID(),kind:'speech',speaker:c.speaker||'',text:''};
-      if(c.cast)add.cast=[...c.cast];if(c.background)add.background=c.background;
+      if(c.background)add.background=c.background;
     }
     getScene().cues.splice(cueIndex+1,0,add);markChanged();position(sceneIndex,cueIndex+1,true);
     $('text').focus();$('text').setSelectionRange(0,0);
@@ -80,10 +133,12 @@ class CueEditor {
     const parent=getCue();
     const turns=rows.map((line,index)=>{
       const match=line.match(/^([^：:]{1,32})[：:]\s*(.*)$/u);
-      const speaker=match?match[1].trim():'',narration=!speaker||speaker==='旁白';
-      const cue={id:replace&&index===0?parent.id:crypto.randomUUID(),kind:narration?'narration':'speech',
-        speaker:narration?'旁白':speaker,text:match?match[2]:line.trim()};
-      for(const field of ['background','cast','look','shot'])if(parent[field])cue[field]=structuredClone(parent[field]);
+      const label=match?match[1].trim():'',text=match?match[2]:line.trim();
+      const thought=/^[（(].*[）)]$/u.test(text) || label==='心声';
+      const kind=thought?'thought':(!label||['旁白','镜头','动作'].includes(label)?'action':'speech');
+      const cue={id:replace&&index===0?parent.id:crypto.randomUUID(),kind,
+        speaker:kind==='thought'?getScene().pov:kind==='speech'?label:'',text};
+      if(parent.background)cue.background=parent.background;
       return cue;
     });
     const offset=cueIndex+(replace?0:1);
@@ -137,7 +192,7 @@ class CueEditor {
         const candidates=[targetScene,...state.scenes.map((_,i)=>i).filter(i=>i!==targetScene)];
         for(const i of candidates){
           const scene=state.scenes[i];
-          const j=scene.cues.findIndex(c=>[c.background||scene.background,...(c.cast||scene.cast),c.prop].includes(key));
+          const j=scene.cues.findIndex(c=>stage.visibleAssets(scene,c).includes(key));
           if(j>=0){targetScene=i;targetCue=j;break;}
         }
       }

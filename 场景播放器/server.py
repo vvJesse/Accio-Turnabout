@@ -9,12 +9,13 @@ import secrets
 import tempfile
 import threading
 import webbrowser
+from scene_export import export
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 UI = Path(__file__).resolve().parent
-PUBLIC = {'index.html', 'style.css', 'stage.js', 'app.js', 'editor.js'}
+PUBLIC = {'index.html', 'style.css', 'stage.js', 'app.js', 'editor.js', 'sets.js', 'sound.js'}
 LIMIT = 8 * 1024 * 1024
 
 def write_atomic(path, data):
@@ -44,8 +45,14 @@ def validate(project, state):
             if not isinstance(cue['id'], str) or not cue['id'] or cue['id'] in ids:
                 raise ValueError('台词编号重复或无效')
             ids.add(cue['id'])
-            if cue['kind'] not in ('speech','thought','narration','still','inspect','record') or not all(isinstance(cue[k],str) for k in ('text','speaker')):
+            if cue['kind'] not in ('speech','thought','action','record','choice') or not all(isinstance(cue[k],str) for k in ('text','speaker')):
                 raise ValueError('台词格式有误')
+    for scene in scenes:
+        for cue in scene['cues']:
+            if cue['kind']=='choice':
+                routes=cue.get('choices',[])
+                if not 2 <= len(routes) <= 3 or any(not isinstance(a.get('label'),str) or a.get('target') not in ids for a in routes):
+                    raise ValueError('判断需有两到三个选项并指向有效镜头')
     if not isinstance(state['notes'], list):
         raise ValueError('批注格式有误')
     for note in state['notes']:
@@ -68,6 +75,10 @@ class Workshop:
                     raise ValueError('图片路径超出素材目录')
                 self.media[key] = path
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else dict(revision=0,scenes=self.project['scenes'],notes=[])
+        for scene, seed_scene in zip(self.state['scenes'],self.project['scenes']):
+            scene.setdefault('pov',seed_scene.get('pov',''))
+            for cue in scene['cues']:
+                cue['kind']={'narration':'action','still':'action','inspect':'record'}.get(cue['kind'],cue['kind'])
         validate(self.project,self.state)
 
     def save(self, new):
@@ -88,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
     def reply(self, data, mime, code=200):
         self.send_response(code)
         self.send_header('Content-Type', mime)
-        self.send_header('Cache-Control', 'private, max-age=600' if mime.startswith('image/') else 'no-store')
+        self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Content-Length',str(len(data)))
         self.end_headers()
@@ -112,13 +123,18 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(path.read_bytes(),mimetypes.guess_type(path)[0] or 'application/octet-stream')
     def do_POST(self):
         app=self.server.app
-        if self.path!='/api/save': return self.obj({},404)
+        if self.path not in ('/api/save','/api/export/md','/api/export/docx'): return self.obj({},404)
         if self.headers.get('Host')!=self.server.authority or self.headers.get('Origin')!='http://'+self.server.authority or self.headers.get('X-Workshop')!=app.token:
             return self.obj({},403)
         try:
             size=int(self.headers.get('Content-Length',0))
             if not 0<size<=LIMIT: return self.obj(dict(error='修改数据超出大小限制'),413)
-            revision=app.save(json.loads(self.rfile.read(size)))
+            data=json.loads(self.rfile.read(size))
+            if self.path.startswith('/api/export/'):
+                fmt=self.path.rsplit('/',1)[1]
+                mime='text/markdown; charset=utf-8' if fmt=='md' else 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                return self.reply(export(data['scene'],data['notes'],fmt),mime)
+            revision=app.save(data)
             if revision is None: return self.obj(dict(error='另一个窗口保存了修改，请先导出本页副本，然后重新载入'),409)
             self.obj(dict(revision=revision))
         except (ValueError,TypeError,KeyError) as e: self.obj(dict(error=str(e)),400)

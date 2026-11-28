@@ -1,0 +1,70 @@
+'use strict';
+// node render.cjs --url http://127.0.0.1:18765 --scene SCENE_ID --out scene.mp4
+// --chapter N selects a whole chapter. --until CUE_ID includes that cue as the last shot.
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const {parseArgs}=require('node:util');
+const {spawnSync}=require('node:child_process');
+const {soundClip}=require('./sound.js');
+
+function wav(frames) {
+  const rate=24000, samplesPerFrame=rate/25;
+  const total=frames.reduce((n,f)=>n+f.count*samplesPerFrame,0);
+  const bytes=Buffer.alloc(44+total*2);
+  bytes.write('RIFF');bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
+  bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);
+  bytes.writeUInt32LE(rate,24);bytes.writeUInt32LE(rate*2,28);bytes.writeUInt16LE(2,32);
+  bytes.writeUInt16LE(16,34);bytes.write('data',36);bytes.writeUInt32LE(total*2,40);
+  let offset=0;
+  for(const f of frames){
+    const clip=soundClip(f.sfx,rate);
+    for(let n=0;n<clip.length&&offset+n<total;n++)bytes.writeInt16LE(Math.round(clip[n]*30000),44+2*(offset+n));
+    offset+=f.count*samplesPerFrame;
+  }
+  return bytes;
+}
+async function render(args) {
+  const url=new URL(args.url||'http://127.0.0.1:18765');
+  if(!['127.0.0.1','localhost','[::1]'].includes(url.hostname))throw Error('请指定本机工作台地址');
+  if(!args.out||!!args.scene===!!args.chapter)throw Error('需要 --out 和 --scene 或 --chapter');
+  const out=path.resolve(args.out);
+  if(fs.existsSync(out))throw Error('目标文件已经存在');
+  const local=path.join(os.homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+  let automation;
+  try{automation=require('playwright');}catch(error){if(!fs.existsSync(local))throw error;automation=require(local);}
+  const chrome=[process.env.CHROME_PATH,'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome','/usr/bin/google-chrome','/usr/bin/chromium'].find(f=>f&&fs.existsSync(f));
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'scene-render-'));let browser;
+  try{
+    browser=await automation.chromium.launch({headless:true,executablePath:chrome});
+    const page=await browser.newPage({viewport:{width:1280,height:720}});
+    url.searchParams.set('mode','edit');await page.goto(url.href);
+    await page.waitForFunction(()=>typeof ready!=='undefined'&&ready);
+    await page.addStyleTag({content:'#frame{position:fixed!important;inset:0;width:1280px;height:720px;border:0;border-radius:0;z-index:99;box-shadow:none}body{overflow:hidden}'});
+    const selected=await page.evaluate(({scene,chapter})=>state.scenes.flatMap((s,si)=>
+      (s.id===scene||s.chapter===Number(chapter))?s.cues.map((c,ci)=>({si,ci,id:c.id,choice:c.kind==='choice'})):[]),args);
+    if(!selected.length||args.until&&!selected.some(c=>c.id===args.until))throw Error('未找到指定的场次、章节或终点');
+    const frames=[];
+    for(const cue of selected){
+      let pagesInCue=1;
+      for(let part=0;part<pagesInCue;part++){
+        const data=await page.evaluate(async({si,ci,part})=>{
+          if(!part)position(si,ci,true);else{pageIndex=part;paint(true);}
+          await artWork;return {pages:pages.length,seconds:duration(getCue(),fullText),sfx:part?'':getCue().sfx};
+        },{...cue,part});
+        pagesInCue=data.pages;
+        const name='shot-'+frames.length+'.jpg';await page.screenshot({path:path.join(tmp,name),type:'jpeg',quality:91});
+        frames.push({name,count:Math.max(1,Math.round(data.seconds*25)),sfx:data.sfx});
+      }
+      if(cue.choice||cue.id===args.until)break;
+    }
+    await browser.close();browser=null;
+    const list=frames.flatMap(f=>["file '"+f.name+"'","duration "+f.count/25]);
+    list.push("file '"+frames.at(-1).name+"'");
+    fs.writeFileSync(path.join(tmp,'frames.txt'),list.join('\n')+'\n');fs.writeFileSync(path.join(tmp,'track.wav'),wav(frames));
+    const encoded=path.join(tmp,'clip.mp4');
+    const result=spawnSync('ffmpeg',['-nostdin','-v','error','-f','concat','-safe','1','-i','frames.txt','-i','track.wav','-vf','fps=25,format=yuv420p','-c:v','libx264','-tune','stillimage','-preset','veryfast','-crf','20','-c:a','aac','-b:a','96k','-movflags','+faststart','-shortest',encoded],{cwd:tmp,stdio:'inherit'});
+    if(result.error||result.status!==0)throw result.error||Error('视频编码失败');
+    fs.copyFileSync(encoded,out,fs.constants.COPYFILE_EXCL);
+  }finally{if(browser)await browser.close();fs.rmSync(tmp,{recursive:true,force:true});}
+}
+const {values}=parseArgs({options:{url:{type:'string'},scene:{type:'string'},chapter:{type:'string'},until:{type:'string'},out:{type:'string'}}});
+render(values).catch(error=>{console.error(error.message);process.exitCode=1;});
