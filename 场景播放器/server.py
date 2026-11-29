@@ -8,6 +8,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import secrets
 import tempfile
 import threading
@@ -36,7 +37,19 @@ def write_atomic(path, data):
     finally:
         temp.unlink(missing_ok=True)
 
+def upgrade_reading(project, state):
+    if state.get('cueFormat', 1) != 1:
+        return
+    sources = set(project.get('readingSources', ()))
+    for scene in state['scenes']:
+        for cue in scene['cues']:
+            if cue['kind'] == 'speech' and cue['speaker'] in sources:
+                cue['kind'] = 'reading'
+    state['cueFormat'] = 2
+
 def validate(project, state):
+    if 'readingColor' in state and (not isinstance(state['readingColor'],str) or not re.fullmatch(r'#[0-9a-fA-F]{6}',state['readingColor'])):
+        raise ValueError('阅读字色须为六位十六进制颜色')
     if 'charsPerSecond' in state:
         rate=state['charsPerSecond']
         if type(rate) not in (int,float) or not 1 <= rate <= 40:
@@ -54,7 +67,7 @@ def validate(project, state):
             ids.add(cue['id'])
             if cue['kind']=='animation' and project['assets'].get(cue.get('clip'),{}).get('role')!='animation':
                 raise ValueError('请选择有效的动画素材')
-            if cue['kind'] not in ('speech','thought','action','record','choice','animation','title') or not all(isinstance(cue[k],str) for k in ('text','speaker')):
+            if cue['kind'] not in ('speech','thought','reading','action','record','choice','animation','title') or not all(isinstance(cue[k],str) for k in ('text','speaker')):
                 raise ValueError('台词格式有误')
     for scene in scenes:
         for cue in scene['cues']:
@@ -97,6 +110,7 @@ class Workshop:
             for cue in scene['cues']:
                 cue['kind']={'narration':'action','still':'action','inspect':'record'}.get(cue['kind'],cue['kind'])
         validate(self.project,self.state)
+        upgrade_reading(self.project,self.state)
 
     def add_picture(self, data, name):
         if data.startswith(b'\x89PNG\r\n\x1a\n'): suffix='.png'
@@ -152,9 +166,11 @@ class Workshop:
             if new['revision'] != self.state['revision']:
                 return None
             validate(self.project,new)
-            updated = dict(revision=self.state['revision']+1,scenes=new['scenes'],notes=new['notes'])
-            if 'charsPerSecond' in new or 'charsPerSecond' in self.state:
-                updated['charsPerSecond']=new.get('charsPerSecond',self.state.get('charsPerSecond'))
+            upgrade_reading(self.project,new)
+            updated = dict(revision=self.state['revision']+1,scenes=new['scenes'],notes=new['notes'],cueFormat=new['cueFormat'])
+            for key in ('charsPerSecond','readingColor'):
+                if key in new or key in self.state:
+                    updated[key]=new.get(key,self.state.get(key))
             data = json.dumps(updated,ensure_ascii=False,indent=2).encode()
             if self.state_path.exists():
                 write_atomic(self.backup,self.state_path.read_bytes())

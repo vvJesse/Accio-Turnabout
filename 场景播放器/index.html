@@ -20,7 +20,8 @@
 <div class="fields"><label>开场在场人物<select id="scene-actor"></select></label><label>本幕配乐<select id="scene-music"></select></label></div>
 <div class="fields"><label>文字播完后停几秒<input id="scene-wait" type="number" min="0" step=".1"></label><label>普通对话固定布景<input id="fixed-stage" type="checkbox"></label></div></details>
 <div class="sheet-head"><label class="over" for="cuelist">本幕内容</label><button id="whole-script">整幕改稿</button></div><select id="cuelist" size="5"></select>
-<div class="fields"><label>表现方式<select id="kind"></select></label><label>说话人<input id="speaker" list="people" placeholder="人物名"></label><datalist id="people"></datalist></div>
+<div class="fields"><label>表现方式<select id="kind"></select></label><label><span id="speaker-label">说话人</span><input id="speaker" list="people" placeholder="人物名"></label><datalist id="people"></datalist></div>
+<label id="reading-color-field" for="reading-color" hidden>阅读字色（全片） <input id="reading-color" type="color" value="#e6b6ff"></label>
 <label class="over" id="text-label" for="text">内容</label><textarea id="text" rows="4" aria-describedby="text-format"></textarea><small id="text-format">**文字** 加粗　==文字== 高亮</small>
 <div class="fields"><label>在场人物<select id="presence"></select></label><label>出示图片<select id="exhibit"></select></label></div>
 <div class="fields"><label>立绘版本<select id="figure"></select></label><label><span id="wait-label">文字出完后停几秒</span><input id="text-wait" type="number" min="0" step="0.1" inputmode="decimal"></label></div>

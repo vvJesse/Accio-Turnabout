@@ -106,7 +106,7 @@ function readScript(md,scene){
     }
     if(!block)continue;
     const note=line.match(/^(?:>\s*)?(?:批注|comment)\s*[：:]\s*(.*)$/i)
-      || (block.row.kind!=='action'&&line.match(/^【(.+)】$/));
+      || (!['action','reading'].includes(block.row.kind)&&line.match(/^【(.+)】$/));
     if(note){
       const text=note[1].trim();
       if(text)notes.push({cue:block.row.id,text});continue;
@@ -168,8 +168,8 @@ function bindSceneSheet(){
       const section=document.createElement('section'),head=document.createElement('header'),body=document.createElement('textarea'),tools=document.createElement('footer');
       section.className='script-row';
       const label=document.createElement('span');label.textContent=kinds[row.kind];head.append(label);
-      if(['speech','thought'].includes(row.kind)){
-        const name=document.createElement('input');name.value=row.speaker;name.setAttribute('aria-label','说话人');name.setAttribute('list','people');
+      if(['speech','thought','reading'].includes(row.kind)){
+        const name=document.createElement('input');name.value=row.speaker;name.setAttribute('aria-label',row.kind==='reading'?'文字来源':'说话人');name.setAttribute('list','people');
         name.oninput=()=>{row.speaker=name.value;};head.append(name);
       }
       const events=[];
@@ -178,7 +178,7 @@ function bindSceneSheet(){
       if(events.length){const summary=document.createElement('span');summary.textContent=events.join('　');head.append(summary);}
       body.rows=Math.min(5,Math.max(2,Math.ceil(row.text.length/40)));body.value=cueSource(row);body.setAttribute('aria-label','第 '+(index+1)+' 条内容');body.oninput=()=>{writeCueText(row,body.value);};
       function button(text,run,disabled=false){const b=document.createElement('button');b.textContent=text;b.onclick=run;b.disabled=disabled;tools.append(b);}
-      button('插一句',()=>{const add={id:crypto.randomUUID(),kind:'speech',speaker:row.speaker||'',text:''};rows.splice(index+1,0,add);draw(add.id);});
+      button('插一句',()=>{const add={id:crypto.randomUUID(),kind:row.kind==='reading'?'reading':'speech',speaker:row.speaker||'',text:''};rows.splice(index+1,0,add);draw(add.id);});
       button('上移',()=>{rows.splice(index,1);rows.splice(index-1,0,row);draw(row.id);},index===0);
       button('下移',()=>{rows.splice(index,1);rows.splice(index+1,0,row);draw(row.id);},index===rows.length-1);
       button('删除',()=>{rows.splice(index,1);draw(rows[Math.min(index,rows.length-1)].id);},rows.length===1);

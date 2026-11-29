@@ -13,7 +13,7 @@ function fixture(){
     {id:'reply',kind:'thought',speaker:'A',text:'Reply'},
     {id:'close',kind:'action',speaker:'',text:'Close',evidence:''}
   ]};
-  const context=vm.createContext({kinds:{action:'动作',speech:'对白',thought:'心声'},
+  const context=vm.createContext({kinds:{action:'动作',speech:'对白',thought:'心声',reading:'阅读'},
     state:{scenes:[scene],notes:[]},scriptSettings:()=>'',crypto:webcrypto,structuredClone});
   for(const file of ['stage.js','script.js']){
     vm.runInContext(fs.readFileSync(path.join(__dirname,file),'utf8'),context);
@@ -53,7 +53,7 @@ test('legacy dialogue keeps the partner available for a variant on a POV or acti
 test('adjustable reveal timing preserves punctuation pauses at fractional rates',()=>{
   const context=vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'sound.js'),'utf8'),context);
-  for(const kind of ['speech','thought','title']){
+  for(const kind of ['speech','thought','reading','title']){
     const track=speed=>context.dialogueTrack({kind},'AB，CD',speed);
     assert.deepEqual(track(),track(5));
     for(const speed of [4,5,7.5]){
@@ -61,8 +61,20 @@ test('adjustable reveal timing preserves punctuation pauses at fractional rates'
       assert.ok(Math.abs(letters[1].at-letters[0].at-1000/speed)<1e-8);
       assert.ok(letters[3].at-letters[2].at>1000/speed);
       assert.equal(letters[2].sound,'');
+      if(kind==='reading')assert.ok(letters.every(glyph=>!glyph.sound));
     }
   }
+});
+
+test('reading preserves the source, bracketed text, current partner and picture',()=>{
+  const {scene,stage,md,read}=fixture();
+  const cue=scene.cues[2];
+  Object.assign(cue,{kind:'reading',speaker:'Document',text:'【Notice】'});
+  assert.equal(stage.portrait(scene,cue),'actor');
+  assert.equal(stage.setting(scene,cue,'evidence'),'photo');
+  const draft=read(md(scene),scene);
+  assert.deepEqual({...draft.rows[2]},cue);
+  assert.equal(draft.notes.length,0);
 });
 
 test('Markdown reordering preserves stable identities, staging and separate comments',()=>{

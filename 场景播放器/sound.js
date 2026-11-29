@@ -30,13 +30,14 @@ function soundClip(kind,rate=24000) {
 }
 // The browser and the video exporter use the same letter and sound timestamps.
 const defaultTextRate=5;
+const typesetKinds=new Set(['speech','thought','reading','title']);
 function dialogueTrack(cue,text,charsPerSecond=defaultTextRate){
-  if(!['speech','thought','title'].includes(cue.kind))return [];
+  if(!typesetKinds.has(cue.kind))return [];
   const beat=1000/charsPerSecond;
   const letters=[];let at=40,lastSound=-Infinity;
   for(const char of Array.from(text)){
     const punctuation=/[\p{P}\p{Z}\s]/u.test(char);
-    const beep=!punctuation&&at-lastSound>=92;
+    const beep=cue.kind!=='reading'&&!punctuation&&at-lastSound>=92;
     if(beep)lastSound=at;
     letters.push({at,char,sound:beep?(cue.kind==='thought'?'inner':'voice'):''});
     if(/[。！？!?…]/u.test(char))at+=beat+160;

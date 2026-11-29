@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const option = (value,label) => new Option(label,value);
-const kinds = {speech:'对白',thought:'内心',action:'场景动作',record:'画面文字',choice:'关键判断',title:'时间地点',animation:'动画字幕'};
+const kinds = {speech:'对白',thought:'内心',reading:'阅读',action:'场景动作',record:'画面文字',choice:'关键判断',title:'时间地点',animation:'动画字幕'};
 let project,state,token,stage,editor,sceneIndex=0,cueIndex=0,pageIndex=0;
 let pages=[],fullText='',autoTimer,auto=false,sound=false,audio,finished=false,mode='edit';
 let version=0,saved=0,saving=false,saveTimer,conflict=false,artWork;
@@ -172,9 +172,10 @@ function paint(instant=false){
     }else if(typeof film==='function'){
       doorMotion=film;doorMotion(mode==='edit'?Math.min(850,pageMillis)*.50:0);
     }else if(view!=='cue'){ready=true;return;}
-    else if(c.kind==='speech'||c.kind==='thought'||c.kind==='title'){
+    else if(typesetKinds.has(c.kind)){
       $('linebox').dataset.kind=c.kind;$('linebox').hidden=false;
-      $('nameplate').textContent=c.speaker;showLetters(mode==='edit'?letters.length:0);
+      $('nameplate').textContent=c.kind==='reading'?['阅读',c.speaker].filter(Boolean).join(' · '):c.speaker;
+      showLetters(mode==='edit'?letters.length:0);
     }else if(c.kind==='choice'){
       $('decision').hidden=false;putText($('question'),inlineText(cueSource(c)));$('answers').replaceChildren();
       for(const answer of c.choices||[]){
@@ -228,7 +229,7 @@ function scriptSettings(scene,cue){
   const bgm=assets[getMusic(scene,cue)]?.label||'无';
   const wait=textWait(scene,cue);
   let timing='';
-  if(['speech','thought'].includes(cue.kind))timing='字出完后停 '+(wait??'自动')+(wait==null?'':' 秒');
+  if(typesetKinds.has(cue.kind))timing='字出完后停 '+(wait??'自动')+(wait==null?'':' 秒');
   if(['record','action'].includes(cue.kind))timing='画面停留 '+cut(cue).map(p=>+duration(cue,p).toFixed(2)).join(' / ')+' 秒';
   const evidence=assets[stage.setting(scene,cue,'evidence')]?.label;
   if(cue.kind==='animation')return '动画 · '+(assets[cue.clip]?.label||'')+'　｜　配乐 · '+bgm;
@@ -274,7 +275,7 @@ async function start(){
     }
     if(rate.valueAsNumber===(state.charsPerSecond??defaultTextRate))return;
     state.charsPerSecond=rate.valueAsNumber;markChanged();
-    if(['speech','thought','title','record'].includes(getCue().kind))paint(true);
+    if(typesetKinds.has(getCue().kind)||getCue().kind==='record')paint(true);
   };
   rate.onkeydown=e=>{if(e.key==='Enter')rate.blur();};
   $('title').textContent=project.title;$('english').textContent=project.english||'';document.title=project.title+' · 场景工作台';

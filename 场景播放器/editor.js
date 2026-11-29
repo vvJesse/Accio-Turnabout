@@ -3,6 +3,11 @@ class CueEditor {
   constructor(){
     this.tab='lines';this.drafts=new Map();this.draftKey='';this.pinDrafts=new Map();this.picking=false;
     $('kind').replaceChildren(...Object.entries(kinds).map(([key,label])=>option(key,label)));
+    const color=$('reading-color');
+    color.value=state.readingColor??color.defaultValue;
+    const previewColor=()=>$('linebox').style.setProperty('--reading-color',color.value);
+    previewColor();color.oninput=previewColor;
+    color.onchange=()=>{previewColor();state.readingColor=color.value;markChanged();};
     const entries=Object.entries(project.assets);
     const opts=(filter,empty)=>[option('',empty),...entries.filter(([,a])=>filter(a)).map(([id,a])=>option(id,a.label))];
     $('bg').replaceChildren(...opts(a=>a.role==='background','沿用本幕背景'));
@@ -51,7 +56,7 @@ class CueEditor {
     $('text-wait').onchange=()=>{
       const input=$('text-wait');
       if(input.value!==''&&(!Number.isFinite(input.valueAsNumber)||input.valueAsNumber<0)){this.refresh();return;}
-      const field=['speech','thought','title'].includes(getCue().kind)?'afterText':'hold';
+      const field=typesetKinds.has(getCue().kind)?'afterText':'hold';
       write(field,input.value===''?null:input.valueAsNumber);
     };
     $('text').oninput=()=>write('text',$('text').value);
@@ -65,7 +70,7 @@ class CueEditor {
         if(!target){$('kind').value=c.kind;return;}
         c.choices=[{label:'选项一',target},{label:'选项二',target}];
       }
-      write('kind',kind);
+      if(kind==='reading')preview('kind',kind);else write('kind',kind);
     };
     $('add-route').onclick=()=>{const c=getCue();if(c.choices.length<3)c.choices.push({label:'选项三',target:this.destinations(c)[0].id});markChanged();this.refresh();paint(true);};
     $('heading').oninput=()=>write('heading',$('heading').value);
@@ -134,8 +139,12 @@ class CueEditor {
     const film=c.kind==='animation';
     $('clip-field').hidden=!film;$('clip').value=c.clip||'';
     $('text-label').textContent=film?'动画字幕':'内容';
-    $('speaker').disabled=!['speech','thought'].includes(c.kind);
-    const dialogue=['speech','thought','title'].includes(c.kind);
+    const reading=c.kind==='reading';
+    $('speaker-label').textContent=reading?'文字来源':'说话人';
+    $('speaker').placeholder=reading?'可留空':'人物名';
+    $('reading-color-field').hidden=!reading;
+    $('speaker').disabled=!['speech','thought','reading'].includes(c.kind);
+    const dialogue=typesetKinds.has(c.kind);
     $('wait-label').textContent=dialogue?'文字出完后停几秒':'画面停留几秒';
     $('text-wait').disabled=c.kind==='choice'||film;
     $('text-wait').parentElement.hidden=film;
@@ -166,7 +175,7 @@ class CueEditor {
     $('fixture').replaceChildren(...names.map(id=>option(id,labels[id]||project.assets[id]?.label||(id.startsWith('shelf')?'书架 '+id.slice(5):id))));
     if(names.includes(last))$('fixture').value=last;
     this.readCoordinates();
-    $('split').disabled=!['speech','thought','record'].includes(c.kind);$('up').disabled=cueIndex===0;$('down').disabled=cueIndex===s.cues.length-1;$('remove').disabled=s.cues.length===1;
+    $('split').disabled=!['speech','thought','reading','record'].includes(c.kind);$('up').disabled=cueIndex===0;$('down').disabled=cueIndex===s.cues.length-1;$('remove').disabled=s.cues.length===1;
     const previous=$('target').value;
     $('target').replaceChildren(option('scene','整幕 · '+s.title),option('cue','本句 · '+(c.speaker||kinds[c.kind])),
       ...this.assets().map(id=>option('art:'+id,(project.assets[id].role==='background'?'背景 · ':project.assets[id].role==='actor'?'立绘 · ':'道具 · ')+project.assets[id].label)));
@@ -202,8 +211,8 @@ class CueEditor {
     if(parent.background)cue.background=parent.background;
     const defaults=project.playback?.[getScene().id];
     if(parent.bgm!=null || (getScene().bgm==null && defaults?.musicByCue?.[parent.id]!=null))cue.bgm=getMusic(getScene(),parent);
-    if(['speech','thought'].includes(cue.kind) && parent.afterText!=null)cue.afterText=parent.afterText;
-    if(cue.kind==='speech' && cue.speaker===parent.speaker && parent.portraitKey)cue.portraitKey=parent.portraitKey;
+    if(typesetKinds.has(cue.kind) && parent.afterText!=null)cue.afterText=parent.afterText;
+    if(['speech','reading'].includes(cue.kind) && cue.speaker===parent.speaker && parent.portraitKey)cue.portraitKey=parent.portraitKey;
   }
   insert(split){
     const c=getCue();let add;
@@ -214,7 +223,7 @@ class CueEditor {
       if(!first||!second){status('先把光标放在要拆开的两个字之间',true);field.focus();return;}
       writeCueText(c,first);add={...structuredClone(c),id:crypto.randomUUID(),text:second};delete add.onStage;delete add.evidence;delete add.sfx;this.copySettings(c,add);
     }else{
-      add={id:crypto.randomUUID(),kind:'speech',speaker:c.speaker||'',text:''};
+      add={id:crypto.randomUUID(),kind:c.kind==='reading'?'reading':'speech',speaker:c.speaker||'',text:''};
       this.copySettings(c,add);
     }
     getScene().cues.splice(cueIndex+1,0,add);markChanged();position(sceneIndex,cueIndex+1,true);
@@ -227,10 +236,16 @@ class CueEditor {
     const turns=rows.map((line,index)=>{
       const match=line.match(/^([^：:]{1,32})[：:]\s*(.*)$/u);
       const label=match?match[1].trim():'',text=match?match[2]:line.trim();
-      const thought=/^[（(].*[）)]$/u.test(text) || label==='心声';
-      const kind=thought?'thought':(!label||['旁白','场景动作','镜头','动作'].includes(label)?'action':'speech');
-      const cue={id:replace&&index===0?parent.id:crypto.randomUUID(),kind,
-        speaker:kind==='thought'?getScene().pov:kind==='speech'?label:'',text};
+      const source=label.match(/^(?:(.+?)\s*·\s*)?阅读$/u);
+      let kind='speech',speaker=label;
+      if(source||project.readingSources?.includes(label)){
+        kind='reading';speaker=source?(source[1]||''):label;
+      }else if(/^[（(].*[）)]$/u.test(text)||label==='心声'){
+        kind='thought';speaker=getScene().pov;
+      }else if(!label||['旁白','场景动作','镜头','动作'].includes(label)){
+        kind='action';speaker='';
+      }
+      const cue={id:replace&&index===0?parent.id:crypto.randomUUID(),kind,speaker,text};
       this.copySettings(parent,cue);
       return cue;
     });
