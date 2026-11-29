@@ -27,22 +27,63 @@ function download(){
   const url=URL.createObjectURL(new Blob([JSON.stringify({title:project.title,...state},null,2)],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='试演工作台-'+new Date().toISOString().replaceAll(':','-')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+// Use the rendered typeface, emphasis and authored line breaks when fitting three lines.
+function dialoguePages(glyphs,thought){
+  const layout=$('page-layout');
+  const maxHeight=3*parseFloat(getComputedStyle(layout).lineHeight)+1;
+  const wrap=part=>thought?[{char:'（'},...part,{char:'）'}]:part;
+  let start=0,end=glyphs.length;
+  while(start<end&&!glyphs[start].char.trim())start++;
+  while(end>start&&!glyphs[end-1].char.trim())end--;
+  if(thought&&/[（(]/u.test(glyphs[start]?.char||''))start++;
+  if(thought&&/[）)]/u.test(glyphs[end-1]?.char||''))end--;
+  const result=[];
+  while(start<end){
+    while(start<end&&!glyphs[start].char.trim())start++;
+    if(start===end)break;
+    const fits=count=>{
+      putText(layout,wrap(glyphs.slice(start,start+count)));
+      return layout.getBoundingClientRect().height<=maxHeight;
+    };
+    const available=end-start;
+    let low=0,high=Math.min(128,available);
+    while(fits(high)){
+      low=high;
+      if(high===available)break;
+      high=Math.min(high*2,available);
+    }
+    while(high-low>1){
+      const mid=Math.floor((low+high)/2);
+      if(fits(mid))low=mid;else high=mid;
+    }
+    let stop=start+Math.max(1,low);
+    if(stop<end){
+      // Prefer a nearby phrase ending. Keep closing punctuation with the preceding word.
+      const floor=Math.max(start+1,stop-16);
+      for(let i=stop;i>=floor;i--){
+        if(/[。！？；，、.!?;…,\s]/u.test(glyphs[i-1].char)){stop=i;break;}
+      }
+      while(stop>start+1&&/[，。！？；：、）”’」』】,.!?;:)]/u.test(glyphs[stop].char))stop--;
+    }
+    let last=stop;
+    while(last>start&&!glyphs[last-1].char.trim())last--;
+    result.push(wrap(glyphs.slice(start,last)));
+    start=stop;
+  }
+  return result.length?result:[wrap([])];
+}
 function textPages(cue){
   if(cue.kind==='action'||cue.kind==='animation')return [[]];
-  let chars=inlineText(cueSource(cue));
+  const chars=inlineText(cueSource(cue));
   if(cue.kind==='title')return [chars];
+  if(typesetKinds.has(cue.kind))return dialoguePages(chars,cue.kind==='thought');
   if(cue.kind==='record'&&cue.prop==='phone')return [chars.filter((g,i)=>g.char!=='\n'||chars[i-1]?.char!=='\n')];
-  const thought=cue.kind==='thought',limit=cue.kind==='record'?82:56,pages=[];
+  const limit=cue.kind==='record'?82:56,pages=[];
   function trim(page){
     let a=0,b=page.length;
     while(a<b&&!page[a].char.trim())a++;
     while(b>a&&!page[b-1].char.trim())b--;
     return page.slice(a,b);
-  }
-  if(thought){
-    chars=trim(chars);
-    if(/[（(]/u.test(chars[0]?.char||''))chars.shift();
-    if(/[）)]/u.test(chars.at(-1)?.char||''))chars.pop();
   }
   while(chars.length>limit){
     let n=limit;
@@ -50,7 +91,7 @@ function textPages(cue){
     pages.push(trim(chars.splice(0,n)));
   }
   if(chars.length||!pages.length)pages.push(trim(chars));
-  return thought?pages.map(p=>[{char:'（'},...p,{char:'）'}]):pages;
+  return pages;
 }
 const plainPage=glyphs=>glyphs.map(g=>g.char).join('');
 const cut=cue=>textPages(cue).map(plainPage);
@@ -113,7 +154,7 @@ let renderToken=0, remaining=0, deadline=0, ready=false, animationFrame=0;
 let animation=null,animationAt=-1,rehearsal=null;
 let pendingCueSound='';
 let letters=[], visibleCount=0, pageMillis=0;
-let pageGlyphs=[],doorMotion=null;
+let styledPages=[],pageGlyphs=[],doorMotion=null;
 function showLetters(count){
   if(count===visibleCount)return;
   visibleCount=count;putText($('words'),pageGlyphs.slice(0,count));
@@ -160,13 +201,20 @@ function schedule(){
     animationFrame=requestAnimationFrame(()=>{animationFrame=requestAnimationFrame(next);});
   },remaining);
 }
-function paint(instant=false){
+function paint(instant=false,turnPage=false){
   const ticket=++renderToken,s=getScene(),c=getCue();
   pendingCueSound=mode!=='edit'&&!instant&&!pageIndex?c.sfx:'';
   clearTimeout(autoTimer);cancelAnimationFrame(animationFrame);ready=false;deadline=0;$('ending').hidden=!finished;$('place').textContent=project.assets[c.background]?.label||s.place;
   animation=null;doorMotion=null;animationAt=-1;$('subtitle').hidden=true;
   $('frame').classList.toggle('film',c.kind==='animation');
-  const styledPages=textPages(c);pages=styledPages.map(plainPage);pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];pageGlyphs=styledPages[pageIndex];
+  if(!turnPage){
+    $('linebox').dataset.kind=c.kind;
+    $('linebox').hidden=!typesetKinds.has(c.kind);
+    styledPages=textPages(c);
+    pages=styledPages.map(plainPage);
+  }
+  pageIndex=Math.min(pageIndex,pages.length-1);fullText=pages[pageIndex];pageGlyphs=styledPages[pageIndex];
+  putText($('page-layout'),typesetKinds.has(c.kind)?pageGlyphs:[]);
   letters=dialogueTrack(c,fullText,state.charsPerSecond);visibleCount=-1;
   const wait=textWait(s,c);
   pageMillis=letters.length ? letters.at(-1).at+1000*Math.max(0,wait??1.2) : duration(c,fullText)*1000;
@@ -223,13 +271,13 @@ function setMode(value,playing=value==='play'){
 }
 function next(){
   if(finished)return;
-  if(pageIndex+1<pages.length){pageIndex++;paint();return;}
+  if(pageIndex+1<pages.length){pageIndex++;paint(false,true);return;}
   if(cueIndex+1<getScene().cues.length)return position(sceneIndex,cueIndex+1);
   if(sceneIndex+1<state.scenes.length)return position(sceneIndex+1);
   finished=true;setAuto(false);$('ending').hidden=false;$('ending').textContent='前三章试演结束。';$('auto').textContent='重新播放';
 }
 function previous(){
-  if(pageIndex){pageIndex--;return paint(true);}
+  if(pageIndex){pageIndex--;return paint(true,true);}
   if(cueIndex)return position(sceneIndex,cueIndex-1);
   if(sceneIndex)return position(sceneIndex-1,state.scenes[sceneIndex-1].cues.length-1);
 }

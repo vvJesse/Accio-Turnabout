@@ -33,7 +33,10 @@ main{max-width:1500px;margin:auto;padding:clamp(14px,2.2vw,32px) clamp(14px,3.8v
 #linebox[data-kind=reading] #words{color:var(--reading-color)}
 #reading-color-field:not([hidden]){display:flex;align-items:center;gap:8px}
 #reading-color{width:2.6em;height:1.8em;padding:2px;cursor:pointer}
-#words strong,#read-text strong,#subtitle strong{font-weight:900}#subtitle mark,#words mark{background:transparent;color:#ffdf87}
+.dialogue-page{display:grid;grid-template-columns:minmax(0,1fr)}
+.dialogue-page>div{grid-area:1/1;align-self:start;white-space:pre-line;overflow-wrap:anywhere}
+#page-layout{visibility:hidden;user-select:none;pointer-events:none}
+.dialogue-page strong,#read-text strong,#subtitle strong{font-weight:900}#subtitle mark,#words mark{background:transparent;color:#ffdf87}
 .exports{flex-wrap:wrap}#cuelist option:checked{font-weight:600}
 
 .sheet-head,.sheet-end{display:flex;align-items:center;justify-content:space-between;gap:8px}.sheet-head{margin-bottom:6px}
