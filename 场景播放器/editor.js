@@ -164,18 +164,20 @@ class CueEditor {
     $('look-field').hidden=!looks||film;
     if(base){
       let variants=Object.entries(project.assets).filter(([,a])=>a.role==='actor'&&a.variantOf===base);
+      let defaultLabel=project.assets[base].label;
       if(looks){
         const look=stage.portraitLook(s,c,base),select=$('figure-look');
         const inherited=stage.portraitLook(s,c,base,false);
-        const expression=project.assets[stage.portrait(s,c)]?.expression;
-        const available=Object.entries(looks.options).filter(([key])=>!expression||variants.some(([,a])=>a.look===key&&a.expression===expression));
+        const available=Object.entries(looks.options);
+        const lookDefault=variants.find(([,a])=>a.look===look&&!a.expression);
+        defaultLabel=lookDefault?.[1].defaultLabel||defaultLabel;
         $('look-label').textContent=looks.label;
         select.dataset.actor=base;
         select.replaceChildren(option('','沿用 · '+looks.options[inherited]),...available.map(([key,label])=>option(key,label)));
         select.value=c.portraitLooks?.[base]||'';
         variants=variants.filter(([,a])=>a.look===look&&a.expression);
       }
-      figure.replaceChildren(option('','默认 · '+project.assets[base].label),...variants.map(([k,a])=>option(k,a.label)),option('none','无立绘'));
+      figure.replaceChildren(option('','默认 · '+defaultLabel),...variants.map(([k,a])=>option(k,a.label)),option('none','无立绘'));
       const portrait=stage.portrait(s,c);
       figure.value=c.portraitKey==='none'?'none':variants.some(([k])=>k===portrait)?portrait:'';
     }else{
