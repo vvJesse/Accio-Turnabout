@@ -50,6 +50,22 @@ test('legacy dialogue keeps the partner available for a variant on a POV or acti
   assert.equal(stage.portrait(scene,scene.cues[2]),'');
 });
 
+test('a look follows the on-stage character while each cue keeps its own expression',()=>{
+  const {scene,stage}=fixture();
+  Object.assign(stage.assets.actor,{look:'first',looks:{initial:'first',options:{first:'A',second:'B'}}});
+  stage.assets.alt={role:'actor',variantOf:'actor',look:'second'};
+  stage.assets.smileA={role:'actor',variantOf:'actor',look:'first',expression:'smile'};
+  stage.assets.smileB={role:'actor',variantOf:'actor',look:'second',expression:'smile'};
+  const [first,second,third]=scene.cues;
+  first.portraitLooks={actor:'second'};second.portraitKey='smileA';
+  assert.equal(stage.portrait(scene,second),'smileB');
+  assert.equal(stage.portrait(scene,third),'alt');
+  second.portraitLooks={actor:'first'};
+  assert.equal(stage.portrait(scene,second),'smileA');
+  assert.equal(stage.portrait(scene,third),'actor');
+  second.portraitKey='none';assert.equal(stage.portrait(scene,second),'');
+});
+
 test('adjustable reveal timing preserves punctuation pauses at fractional rates',()=>{
   const context=vm.createContext({});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'sound.js'),'utf8'),context);

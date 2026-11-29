@@ -57,12 +57,30 @@ class PaperStage {
     }
     return actor;
   }
+  portraitLook(scene,cue,base,includeCue=true) {
+    const looks=this.assets[base].looks;
+    let current=looks.initial;
+    for(const row of scene.cues){
+      if(!includeCue&&row.id===cue.id)break;
+      const selected=row.portraitLooks?.[base];
+      if(Object.hasOwn(looks.options,selected))current=selected;
+      if(row.id===cue.id)break;
+    }
+    return current;
+  }
   portrait(scene,cue) {
     if(cue.kind==='animation'||cue.portraitKey==='none')return '';
     const base=this.partner(scene,cue);
     const actor=this.assets[base];
     if(!actor || actor.role!=='actor'||this.assets[actor.variantOf||base]?.label===scene.pov)return '';
+    const root=actor.variantOf||base;
     const variant=this.assets[cue.portraitKey];
+    if(this.assets[root]?.looks){
+      const look=this.portraitLook(scene,cue,root);
+      const expression=(variant?.variantOf===root?variant:actor).expression||'';
+      const matching=Object.entries(this.assets).filter(([key,a])=>(key===root||a.variantOf===root)&&a.look===look);
+      return (matching.find(([,a])=>(a.expression||'')===expression)||matching.find(([,a])=>!a.expression))?.[0]||root;
+    }
     return variant?.role==='actor'&&variant.variantOf===(actor.variantOf||base)?cue.portraitKey:base;
   }
   roomKey(scene,cue) {

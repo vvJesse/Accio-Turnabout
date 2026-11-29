@@ -62,6 +62,11 @@ class CueEditor {
     $('text').oninput=()=>write('text',$('text').value);
     $('speaker').oninput=()=>write('speaker',$('speaker').value);
     $('figure').onchange=()=>preview('portraitKey',$('figure').value);
+    $('figure-look').onchange=()=>{
+      const select=$('figure-look'),looks={...getCue().portraitLooks};
+      if(select.value)looks[select.dataset.actor]=select.value;else delete looks[select.dataset.actor];
+      preview('portraitLooks',looks);
+    };
     $('kind').onchange=()=>{
       const c=getCue(),kind=$('kind').value;
       if(kind==='animation'&&!c.clip){if(!$('clip').options.length){$('kind').value=c.kind;return;}c.clip=$('clip').options[0].value;}
@@ -155,10 +160,24 @@ class CueEditor {
     const base=project.assets[selected]?.variantOf||selected;
     const figure=$('figure');
     figure.disabled=!base;
+    const looks=project.assets[base]?.looks;
+    $('look-field').hidden=!looks||film;
     if(base){
-      const variants=Object.entries(project.assets).filter(([,a])=>a.role==='actor'&&a.variantOf===base);
+      let variants=Object.entries(project.assets).filter(([,a])=>a.role==='actor'&&a.variantOf===base);
+      if(looks){
+        const look=stage.portraitLook(s,c,base),select=$('figure-look');
+        const inherited=stage.portraitLook(s,c,base,false);
+        const expression=project.assets[stage.portrait(s,c)]?.expression;
+        const available=Object.entries(looks.options).filter(([key])=>!expression||variants.some(([,a])=>a.look===key&&a.expression===expression));
+        $('look-label').textContent=looks.label;
+        select.dataset.actor=base;
+        select.replaceChildren(option('','沿用 · '+looks.options[inherited]),...available.map(([key,label])=>option(key,label)));
+        select.value=c.portraitLooks?.[base]||'';
+        variants=variants.filter(([,a])=>a.look===look&&a.expression);
+      }
       figure.replaceChildren(option('','默认 · '+project.assets[base].label),...variants.map(([k,a])=>option(k,a.label)),option('none','无立绘'));
-      figure.value=c.portraitKey==='none'?'none':stage.portrait(s,c)===base?'':c.portraitKey;
+      const portrait=stage.portrait(s,c);
+      figure.value=c.portraitKey==='none'?'none':variants.some(([k])=>k===portrait)?portrait:'';
     }else{
       figure.replaceChildren(option('',dialogue&&c.speaker===s.pov?'无（第一人称）':'无立绘'));
     }
@@ -220,7 +239,7 @@ class CueEditor {
       if(at<=0||at>=field.value.length){status('先把光标放在要拆开的两个字之间',true);field.focus();return;}
       const [first,second]=splitCueText(field.value,at);
       if(!first||!second){status('先把光标放在要拆开的两个字之间',true);field.focus();return;}
-      writeCueText(c,first);add={...structuredClone(c),id:crypto.randomUUID(),text:second};delete add.onStage;delete add.evidence;delete add.sfx;this.copySettings(c,add);
+      writeCueText(c,first);add={...structuredClone(c),id:crypto.randomUUID(),text:second};delete add.onStage;delete add.evidence;delete add.sfx;delete add.portraitLooks;this.copySettings(c,add);
     }else{
       add={id:crypto.randomUUID(),kind:c.kind==='reading'?'reading':'speech',speaker:c.speaker||'',text:''};
       this.copySettings(c,add);
@@ -248,7 +267,7 @@ class CueEditor {
       this.copySettings(parent,cue);
       return cue;
     });
-    if(replace){for(const key of ['onStage','evidence','sfx'])if(parent[key]!=null)turns[0][key]=parent[key];}
+    if(replace){for(const key of ['onStage','evidence','sfx','portraitLooks'])if(parent[key]!=null)turns[0][key]=parent[key];}
     const offset=cueIndex+(replace?0:1);
     getScene().cues.splice(offset,replace?1:0,...turns);$('batch-dialog').close();
     markChanged();position(sceneIndex,offset,true);
