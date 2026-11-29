@@ -99,7 +99,6 @@ class CueEditor {
       if(linked){status('这个镜头有选项指向它。请先调整选项的跳转位置。',true);return;}
       getScene().cues.splice(cueIndex,1);markChanged();position(sceneIndex,Math.min(cueIndex,getScene().cues.length-1),true);
     });
-    $('watch').onclick=()=>{playFrom(sceneIndex,cueIndex);$('frame').focus();};
     $('target').onchange=()=>this.switchDraft();
     $('pick-pin').onclick=()=>{this.picking=!this.picking;this.pinUI();};
     $('clear-pin').onclick=()=>{this.pinDrafts.delete(this.draftKey);this.picking=false;this.pinUI();};
